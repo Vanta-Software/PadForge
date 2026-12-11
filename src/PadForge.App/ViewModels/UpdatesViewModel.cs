@@ -16,7 +16,7 @@ namespace PadForge.App.ViewModels;
 /// </summary>
 public sealed class UpdatesViewModel : ObservableObject, IDisposable
 {
-    private static readonly TimeSpan FirstCheckDelay = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan FirstCheckDelay = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
 
     private readonly UpdateSettings _settings;
@@ -30,6 +30,8 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
     private bool _isBusy;
     private double _progress;
     private string _status = "";
+    private bool _isPromptOpen;
+    private string? _promptedVersion; // the launch pop-up is shown once per version and session
 
     public UpdatesViewModel(UpdateSettings settings, Action saveSettings, Action shutdown, Dispatcher dispatcher)
     {
@@ -43,6 +45,7 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
         InstallCommand = new RelayCommand(() => _ = InstallAsync(), () => _available is not null && !IsBusy);
         SkipCommand = new RelayCommand(Skip, () => _available is not null && !IsBusy);
         OpenReleaseCommand = new RelayCommand(OpenReleasePage, () => _updater is not null);
+        LaterCommand = new RelayCommand(() => IsPromptOpen = false, () => !IsBusy);
 
         _status = _updater is null ? "Vérification des mises à jour non configurée dans cette version." : "";
         _timer = new DispatcherTimer(FirstCheckDelay, DispatcherPriority.Background, (_, _) => OnTimer(), dispatcher);
@@ -84,6 +87,7 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(BadgeText));
             OnPropertyChanged(nameof(InstallLabel));
             OnPropertyChanged(nameof(Notes));
+            OnPropertyChanged(nameof(PromptTitle));
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -92,7 +96,20 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
     public string BadgeText => _available is null ? "" : $"Mise à jour {_available.Version.ToString(3)}";
     public string InstallLabel => _available is null ? "" :
         Updater.IsInstalledCopy ? $"Installer la version {_available.Version.ToString(3)}" : "Télécharger la nouvelle version";
-    public string Notes => string.IsNullOrWhiteSpace(_available?.Notes) ? "" : _available!.Notes.Trim();
+    public string Notes => string.IsNullOrWhiteSpace(_available?.Notes) ? "" : PlainText(_available!.Notes);
+
+    /// <summary>GitHub release notes are Markdown: show them as plain text (bold markers removed, "- " → "•").</summary>
+    private static string PlainText(string markdown)
+    {
+        var lines = markdown.Replace("\r\n", "\n").Split('\n').Select(line =>
+        {
+            var l = line.Replace("**", "").Replace("__", "").Replace("`", "").TrimEnd();
+            var trimmed = l.TrimStart();
+            if (trimmed.StartsWith("- ") || trimmed.StartsWith("* ")) l = "•  " + trimmed[2..];
+            return l.TrimStart('#', ' ');
+        });
+        return string.Join("\n", lines).Trim();
+    }
 
     public bool IsBusy
     {
@@ -112,6 +129,12 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
     public ICommand InstallCommand { get; }
     public ICommand SkipCommand { get; }
     public ICommand OpenReleaseCommand { get; }
+    public ICommand LaterCommand { get; }
+
+    /// <summary>Pop-up shown when an automatic check finds a new version.</summary>
+    public bool IsPromptOpen { get => _isPromptOpen; private set => SetField(ref _isPromptOpen, value); }
+
+    public string PromptTitle => _available is null ? "" : $"PadForge {_available.Version.ToString(3)} est disponible";
 
     private void OnTimer()
     {
@@ -140,6 +163,12 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
             {
                 Available = latest;
                 Status = $"La version {latest.Version.ToString(3)} est disponible.";
+                var version = latest.Version.ToString(3);
+                if (!manual && _promptedVersion != version)
+                {
+                    _promptedVersion = version;
+                    IsPromptOpen = true;
+                }
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UpdateException or System.Text.Json.JsonException)
@@ -203,6 +232,7 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
         _settings.SkippedVersion = _available.Version.ToString(3);
         _saveSettings();
         Status = $"Version {_settings.SkippedVersion} ignorée.";
+        IsPromptOpen = false;
         Available = null;
     }
 
