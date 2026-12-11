@@ -1,0 +1,160 @@
+﻿namespace PadForge.Core.Model;
+
+public sealed class MouseStickSettings
+{
+    public bool Enabled { get; set; }
+    public StickSide Stick { get; set; } = StickSide.Right;
+
+    /// <summary>
+    /// Deflection per unit of mouse speed. At 1.0 the stick reaches full deflection
+    /// when the mouse moves at 10 counts per millisecond.
+    /// </summary>
+    public double Sensitivity { get; set; } = 2.0;
+
+    /// <summary>Minimum deflection (0..0.9) applied as soon as the mouse moves, to beat in-game dead zones.</summary>
+    public double AntiDeadzone { get; set; } = 0.15;
+
+    /// <summary>Exponential smoothing factor (0 = none, 0.9 = heavy).</summary>
+    public double Smoothing { get; set; } = 0.4;
+
+    /// <summary>Time without movement after which the stick snaps back to neutral.</summary>
+    public int ReleaseDelayMs { get; set; } = 40;
+
+    public bool InvertY { get; set; }
+
+    public MouseStickSettings Clone() => (MouseStickSettings)MemberwiseClone();
+}
+
+/// <summary>A physical stick moves the mouse cursor (pad → keyboard / mouse mode).</summary>
+public sealed class PadMouseSettings
+{
+    public bool Enabled { get; set; }
+    public StickSide Stick { get; set; } = StickSide.Right;
+
+    /// <summary>Cursor speed in pixels per second at full deflection.</summary>
+    public double Speed { get; set; } = 1200;
+
+    /// <summary>Stick dead zone (0..0.6): smaller deflections do not move the cursor.</summary>
+    public double Deadzone { get; set; } = 0.15;
+
+    /// <summary>Response curve exponent (1 = linear, 3 = very precise near the centre).</summary>
+    public double Curve { get; set; } = 2.0;
+
+    public bool InvertY { get; set; }
+
+    public PadMouseSettings Clone() => (PadMouseSettings)MemberwiseClone();
+}
+
+/// <summary>
+/// Which physical inputs PadForge hides from other applications while the profile is active.
+/// Keyboard and mouse blocking uses low-level hooks; the physical pad cannot be hidden in V1.
+/// </summary>
+public sealed class BlockingSettings
+{
+    /// <summary>Hide keys that are used as a source by a mapping.</summary>
+    public bool BlockMappedKeys { get; set; }
+
+    /// <summary>Hide mouse buttons that are used as a source by a mapping.</summary>
+    public bool BlockMappedMouseButtons { get; set; }
+
+    /// <summary>Freeze the cursor while the mouse drives a stick (the movement only feeds the stick).</summary>
+    public bool BlockMouseMovement { get; set; }
+
+    public BlockingSettings Clone() => (BlockingSettings)MemberwiseClone();
+}
+
+public sealed class Profile
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "Nouveau profil";
+    public string Description { get; set; } = "";
+    public List<Mapping> Mappings { get; set; } = new();
+    public MouseStickSettings MouseStick { get; set; } = new();
+    public BlockingSettings Blocking { get; set; } = new();
+
+    /// <summary>Physical stick → mouse cursor.</summary>
+    public PadMouseSettings PadMouse { get; set; } = new();
+
+    /// <summary>Kind of virtual controller emulated for keyboard / mouse → pad mappings.</summary>
+    public VirtualPadType VirtualPad { get; set; } = VirtualPadType.Xbox360;
+
+    /// <summary>
+    /// Physical controller read for pad → keyboard / mouse mappings (key from the pad list),
+    /// or null to combine every connected controller.
+    /// </summary>
+    public string? PhysicalPad { get; set; }
+
+    /// <summary>Display name of <see cref="PhysicalPad"/>, shown while that controller is unplugged.</summary>
+    public string? PhysicalPadName { get; set; }
+    /// <summary>True when the profile needs the virtual pad (any pad target or the mouse stick).</summary>
+    public bool UsesVirtualPad =>
+        MouseStick.Enabled || Mappings.Any(m => m.Target.Type == BindingType.Pad);
+
+    public Profile Clone(bool newIdentity = false) => new()
+    {
+        SchemaVersion = SchemaVersion,
+        Id = newIdentity ? Guid.NewGuid() : Id,
+        Name = Name,
+        Description = Description,
+        Mappings = Mappings.Select(m => m.Clone()).ToList(),
+        MouseStick = MouseStick.Clone(),
+        Blocking = Blocking.Clone(),
+        PadMouse = PadMouse.Clone(),
+        VirtualPad = VirtualPad,
+        PhysicalPad = PhysicalPad,
+        PhysicalPadName = PhysicalPadName,
+    };
+}
+
+public sealed record Hotkey(VirtualKey Key, bool Ctrl = false, bool Alt = false, bool Shift = false)
+{
+    public override string ToString()
+    {
+        var parts = new List<string>();
+        if (Ctrl) parts.Add("Ctrl");
+        if (Alt) parts.Add("Alt");
+        if (Shift) parts.Add("Maj");
+        parts.Add(VirtualKeyInfo.DisplayName(Key));
+        return string.Join(" + ", parts);
+    }
+}
+
+public sealed class AppSettings
+{
+    public Guid? ActiveProfileId { get; set; }
+
+    /// <summary>Global shortcut that suspends / resumes remapping, even inside a game.</summary>
+    public Hotkey ToggleHotkey { get; set; } = new(VirtualKey.F8);
+
+    /// <summary>Start with remapping suspended.</summary>
+    public bool StartSuspended { get; set; }
+
+    public AnimationSettings Animation { get; set; } = new();
+
+    public UpdateSettings Updates { get; set; } = new();
+}
+
+/// <summary>Update checks against the project's GitHub releases (no account, no personal data sent).</summary>
+public sealed class UpdateSettings
+{
+    /// <summary>Check for a new version at startup and every few hours.</summary>
+    public bool CheckAutomatically { get; set; } = true;
+
+    /// <summary>Version the user chose to skip ("1.2.0"), or null.</summary>
+    public string? SkippedVersion { get; set; }
+}
+
+/// <summary>Animated light-waves background of the window (purely cosmetic).</summary>
+public sealed class AnimationSettings
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Speed multiplier (0.25 – 2).</summary>
+    public double Speed { get; set; } = 1.0;
+
+    /// <summary>Brightness multiplier (0.2 – 1.5).</summary>
+    public double Brightness { get; set; } = 1.0;
+}

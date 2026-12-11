@@ -1,0 +1,847 @@
+﻿<Window x:Class="PadForge.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:PadForge.App.Controls"
+        xmlns:vm="clr-namespace:PadForge.App.ViewModels"
+        xml:lang="fr-FR"
+        Title="PadForge" Height="900" Width="1560" MinHeight="680" MinWidth="1200"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
+        Background="{StaticResource WindowBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="Segoe UI" FontSize="15"
+        PreviewKeyDown="OnPreviewKeyDown" StateChanged="OnStateChanged" PreviewMouseMove="OnPointerMove">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- mouse icon (outline), left / right button variants -->
+        <Geometry x:Key="MouseBody">M 7,0 C 3,0 0,3 0,7 L 0,15 C 0,19 3,22 7,22 C 11,22 14,19 14,15 L 14,7 C 14,3 11,0 7,0 Z M 7,0 L 7,8 M 0,8 L 14,8</Geometry>
+        <Geometry x:Key="MouseLeft">M 7,0 C 3,0 0,3 0,7 L 0,8 L 7,8 Z</Geometry>
+        <Geometry x:Key="MouseRight">M 7,0 C 11,0 14,3 14,7 L 14,8 L 7,8 Z</Geometry>
+
+        <DataTemplate x:Key="MouseIcon">
+            <Grid Width="16" Height="24" Margin="0,0,14,0" VerticalAlignment="Center">
+                <Path x:Name="L" Data="{StaticResource MouseLeft}" Fill="White" Visibility="Collapsed" Stretch="None" />
+                <Path x:Name="R" Data="{StaticResource MouseRight}" Fill="White" Visibility="Collapsed" Stretch="None" />
+                <Path Data="{StaticResource MouseBody}" Stroke="White" StrokeThickness="1.5" Stretch="None" />
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding}" Value="MouseLeft">
+                    <Setter TargetName="L" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding}" Value="MouseRight">
+                    <Setter TargetName="R" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="RowBorder" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="MinHeight" Value="72" />
+        </Style>
+
+        <Style x:Key="CellButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Hl" Background="{StaticResource HoverBrush}" CornerRadius="8" Opacity="0" />
+                            <ContentPresenter Margin="8,6" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource HoverIn}" /></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource HoverOut}" /></Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="KeycapButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Bd" Style="{StaticResource Keycap}" Margin="0" MinHeight="40">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Hl" CornerRadius="7" Background="#30FFFFFF" BorderBrush="White" BorderThickness="1.4"
+                                    Opacity="0" IsHitTestVisible="False" Effect="{StaticResource Glow}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource HoverIn}" /></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource HoverOut}" /></Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="RemoveButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Content" Value="✕" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="ToolTip" Value="Supprimer cette liaison" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+
+        <!-- Row: four keys driving a stick -->
+        <DataTemplate DataType="{x:Type vm:StickGroupRow}">
+            <Border Style="{StaticResource RowBorder}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="40" />
+                    </Grid.ColumnDefinitions>
+                    <ItemsControl ItemsSource="{Binding Slots}" Margin="20,0,8,0" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Command="{Binding CaptureCommand}">
+                                    <Button.ToolTip>
+                                        <TextBlock>
+                                            <Run Text="Direction :" /> <Run Text="{Binding DirectionName, Mode=OneWay}" /><Run Text=" — cliquez pour changer la touche" />
+                                        </TextBlock>
+                                    </Button.ToolTip>
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource KeycapButton}">
+                                            <Setter Property="Content" Value="{Binding Label}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCapturing}" Value="True">
+                                                    <Setter Property="Content" Value="…" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                                                    <Setter Property="Opacity" Value="0.5" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Border Grid.Column="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0">
+                        <TextBlock Text="{Binding OutputLabel}" FontSize="19" VerticalAlignment="Center" Margin="22,0,0,0" />
+                    </Border>
+                    <Button Grid.Column="2" Style="{StaticResource RemoveButton}" Command="{Binding RemoveCommand}" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <!-- Row: mouse movement → stick -->
+        <DataTemplate DataType="{x:Type vm:MouseMoveRow}">
+            <Border Style="{StaticResource RowBorder}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="40" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Margin="28,0,8,0" VerticalAlignment="Center">
+                        <ContentPresenter Content="Mouse" ContentTemplate="{StaticResource MouseIcon}" />
+                        <TextBlock Text="Déplacement souris" FontSize="19" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Border Grid.Column="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0">
+                        <ComboBox ItemsSource="{Binding Profile.Sticks}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding Profile.MouseStickSide}" FontSize="19" Margin="14,0,8,0" VerticalAlignment="Center" />
+                    </Border>
+                    <Button Grid.Column="2" Style="{StaticResource RemoveButton}" Command="{Binding RemoveCommand}" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <!-- Row: physical stick → mouse cursor -->
+        <DataTemplate DataType="{x:Type vm:PadMouseRow}">
+            <Border Style="{StaticResource RowBorder}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="40" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox ItemsSource="{Binding Profile.Sticks}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                              SelectedValue="{Binding Profile.PadMouseStick}" FontSize="19" Margin="14,0,8,0" VerticalAlignment="Center"
+                              ToolTip="Stick de la manette qui déplace le curseur" />
+                    <Border Grid.Column="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="22,0,8,0" VerticalAlignment="Center">
+                            <ContentPresenter Content="Mouse" ContentTemplate="{StaticResource MouseIcon}" />
+                            <TextBlock Text="Déplacement souris" FontSize="19" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Button Grid.Column="2" Style="{StaticResource RemoveButton}" Command="{Binding RemoveCommand}" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <!-- Row: single mapping -->
+        <DataTemplate DataType="{x:Type vm:BindingRow}">
+            <Border Style="{StaticResource RowBorder}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="40" />
+                    </Grid.ColumnDefinitions>
+                    <Button Style="{StaticResource CellButton}" Command="{Binding CaptureCommand}" Margin="12,0,8,0"
+                            ToolTip="Cliquez puis appuyez sur la nouvelle entrée">
+                        <Grid>
+                            <Border x:Name="KeyCap" Style="{StaticResource Keycap}" MinHeight="40" Visibility="Collapsed" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding Mapping.SourceLabel}" FontWeight="Bold" FontSize="17" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                            </Border>
+                            <StackPanel x:Name="MouseCell" Orientation="Horizontal" Visibility="Collapsed" Margin="8,0,0,0">
+                                <ContentPresenter Content="{Binding Mapping.SourceKind}" ContentTemplate="{StaticResource MouseIcon}" />
+                                <TextBlock Text="{Binding Mapping.SourceLabel}" FontSize="19" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel x:Name="PadCell" Orientation="Horizontal" Visibility="Collapsed" Margin="4,0,0,0">
+                                <Ellipse Width="22" Height="22" Stroke="White" StrokeThickness="1.6" Margin="0,0,12,0" />
+                                <TextBlock Text="{Binding Mapping.SourceLabel}" FontSize="19" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock x:Name="Waiting" Text="Appuyez sur une entrée…" FontSize="17" Foreground="{StaticResource MutedTextBrush}"
+                                       VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed" />
+                        </Grid>
+                    </Button>
+                    <Border Grid.Column="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0">
+                        <ComboBox ItemsSource="{Binding Outputs}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding Mapping.Target}" FontSize="19" Margin="14,0,8,0" VerticalAlignment="Center"
+                                  IsTextSearchEnabled="True" />
+                    </Border>
+                    <Button Grid.Column="2" Style="{StaticResource RemoveButton}" Command="{Binding RemoveCommand}" />
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Mapping.SourceKind}" Value="Key">
+                    <Setter TargetName="KeyCap" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Mapping.SourceKind}" Value="Pad">
+                    <Setter TargetName="PadCell" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Mapping.SourceKind}" Value="MouseLeft">
+                    <Setter TargetName="MouseCell" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Mapping.SourceKind}" Value="MouseRight">
+                    <Setter TargetName="MouseCell" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Mapping.SourceKind}" Value="Mouse">
+                    <Setter TargetName="MouseCell" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Mapping.IsCapturing}" Value="True">
+                    <Setter TargetName="KeyCap" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="MouseCell" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="PadCell" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Waiting" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="SettingLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="Root">
+        <!-- ================================================= animated light ribbons (GPU, paused when minimised) -->
+        <controls:LightWavesBackground x:Name="Waves" IsAnimated="{Binding AnimationEnabled}"
+                                       Speed="{Binding AnimationSpeed}" Brightness="{Binding AnimationBrightness}" />
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- ================================================= title bar -->
+            <DockPanel Margin="16,0,0,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource WhiteButton}" Command="{Binding OpenSettingsCommand}" Content="{Binding Updates.BadgeText}"
+                            FontSize="13" Padding="14,3" Margin="0,0,10,0" VerticalAlignment="Center"
+                            ToolTip="Une nouvelle version de PadForge est disponible"
+                            Visibility="{Binding Updates.HasUpdate, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Style="{StaticResource CaptionButton}" Command="{Binding OpenSettingsCommand}" ToolTip="Réglages" Width="52">
+                        <TextBlock Text="⚙" FontSize="18" />
+                    </Button>
+                    <Button Style="{StaticResource CaptionButton}" Click="OnMinimize" ToolTip="Réduire">
+                        <Path Data="M 0,0 L 12,0" Stroke="White" StrokeThickness="1.3" />
+                    </Button>
+                    <Button Style="{StaticResource CaptionButton}" Click="OnMaximize" ToolTip="Agrandir">
+                        <Rectangle Width="12" Height="12" Stroke="White" StrokeThickness="1.3" />
+                    </Button>
+                    <Button Style="{StaticResource CaptionButton}" Click="OnClose" ToolTip="Fermer">
+                        <Path Data="M 0,0 L 12,12 M 12,0 L 0,12" Stroke="White" StrokeThickness="1.3" />
+                    </Button>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Grid Width="46" Height="24" Margin="0,0,10,0">
+                        <Image x:Name="LogoImage" Stretch="Uniform" />
+                        <TextBlock x:Name="LogoFallback" Text="PF" FontStyle="Italic" FontWeight="Black" FontSize="19"
+                                   VerticalAlignment="Center" HorizontalAlignment="Center" Effect="{StaticResource SoftGlow}" />
+                    </Grid>
+                    <TextBlock Text="PadForge" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- ================================================= body -->
+            <Grid Grid.Row="1" Margin="10,4,22,22">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="300" />
+                    <ColumnDefinition Width="28" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="20" />
+                    <ColumnDefinition Width="0.85*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- ============ profiles -->
+                <Border Grid.RowSpan="2" Style="{StaticResource Glass}" Padding="14,18">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="Profils" FontSize="32" FontWeight="Bold" Margin="8,0,0,18" />
+                        <Grid DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button Style="{StaticResource GhostButton}" Command="{Binding ImportProfileCommand}" FontSize="16">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 7,0 L 7,10 M 3,6 L 7,10 L 11,6 M 0,11 L 0,14 L 14,14 L 14,11" Stroke="White" StrokeThickness="1.5" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Importer" />
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Column="2" Style="{StaticResource GhostButton}" Command="{Binding ExportProfileCommand}" FontSize="16">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 7,10 L 7,0 M 3,4 L 7,0 L 11,4 M 0,11 L 0,14 L 14,14 L 14,11" Stroke="White" StrokeThickness="1.5" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Exporter" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <StackPanel>
+                            <ListBox x:Name="ProfileList" ItemsSource="{Binding Profiles}" SelectedItem="{Binding Selected}" BorderThickness="0" Background="Transparent"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" Foreground="{StaticResource TextBrush}">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                        <Setter Property="Cursor" Value="Hand" />
+                                        <Setter Property="Margin" Value="0,0,0,6" />
+                                        <Setter Property="Tag" Value="{Binding DataContext, ElementName=ProfileList}" />
+                                        <Setter Property="ContextMenu">
+                                            <Setter.Value>
+                                                <ContextMenu>
+                                                    <MenuItem Header="Dupliquer"
+                                                              Command="{Binding PlacementTarget.Tag.DuplicateProfileCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                              CommandParameter="{Binding}" />
+                                                    <MenuItem Header="Supprimer"
+                                                              Command="{Binding PlacementTarget.Tag.DeleteProfileCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                              CommandParameter="{Binding}" />
+                                                </ContextMenu>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Grid>
+                                                        <Border x:Name="Halo" Background="White" CornerRadius="14" Margin="-2" Opacity="0" Effect="{StaticResource HaloBlur}" />
+                                                        <Border x:Name="Hl" Background="{StaticResource HoverBrush}" CornerRadius="12" Opacity="0" />
+                                                        <Border x:Name="Bd" CornerRadius="12" Padding="16,12" Background="Transparent">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                    </Grid>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource HoverIn}" /></Trigger.EnterActions>
+                                                            <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource HoverOut}" /></Trigger.ExitActions>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource WhiteChipBrush}" />
+                                                            <Setter TargetName="Halo" Property="Opacity" Value="0.5" />
+                                                            <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Grid Width="30" Margin="0,0,16,0" VerticalAlignment="Center">
+                                                <Path x:Name="PadIcon" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" StrokeThickness="1.6"
+                                                      Data="M 8,2 L 22,2 C 27,2 30,8 30,15 C 30,19 27,20 25,18 L 21,14 L 9,14 L 5,18 C 3,20 0,19 0,15 C 0,8 3,2 8,2 Z M 6,7 L 6,11 M 4,9 L 8,9 M 22,7.5 L 22.5,7.5 M 24.5,10 L 25,10" />
+                                                <Path x:Name="ScreenIcon" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" StrokeThickness="1.6" Visibility="Collapsed"
+                                                      Data="M 2,1 L 28,1 L 28,18 L 2,18 Z M 15,18 L 15,23 M 8,23 L 22,23" />
+                                            </Grid>
+                                            <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" MaxWidth="200" />
+                                        </StackPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding UsesVirtualPad}" Value="False">
+                                                <Setter TargetName="PadIcon" Property="Visibility" Value="Collapsed" />
+                                                <Setter TargetName="ScreenIcon" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <Button Style="{StaticResource IconButton}" Command="{Binding NewProfileCommand}" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left" Foreground="{StaticResource TextBrush}" Padding="16,12" Margin="0">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                    <Path Data="M 10,0 L 10,20 M 0,10 L 20,10" Stroke="White" StrokeThickness="1.6" Width="30" Margin="0,0,16,0" />
+                                    <TextBlock Text="Nouveau profil" FontSize="20" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock Text="Clic droit sur un profil : dupliquer ou supprimer." Style="{StaticResource MutedText}" FontSize="12" Margin="16,10,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- ============ header: profile name + suspend -->
+                <DockPanel Grid.Column="2" Grid.ColumnSpan="3" Margin="0,6,0,18">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource WhiteButton}" Command="{Binding ToggleSuspendCommand}" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 0,0 L 0,18 M 9,0 L 9,18" Stroke="{StaticResource InkBrush}" StrokeThickness="4" Margin="0,0,16,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding SuspendLabel}" />
+                        </StackPanel>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBox Style="{StaticResource TitleBox}" Text="{Binding Selected.Name, UpdateSourceTrigger=PropertyChanged, Delay=400}"
+                                 HorizontalAlignment="Left" MinWidth="200" ToolTip="Cliquez pour renommer le profil" />
+                        <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource MutedText}" FontSize="13" Margin="2,2,0,0" />
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- ============ mappings -->
+                <DockPanel Grid.Row="1" Grid.Column="2">
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Glass}" Padding="4" CornerRadius="14" Margin="0,0,0,18" HorizontalAlignment="Left">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsKeyboardMode}" Content="Clavier et souris → Manette" />
+                            <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsPadMode}" Content="Manette → Clavier et souris" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Glass}" Padding="14">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10" Background="#0AFFFFFF">
+                                    <StackPanel>
+                                        <Grid Height="56">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="40" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Entrée" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="20,0,0,0" />
+                                            <Border Grid.Column="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0">
+                                                <TextBlock Text="{Binding OutputHeader}" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="22,0,0,0" />
+                                            </Border>
+                                        </Grid>
+                                        <ItemsControl x:Name="RowsHost" ItemsSource="{Binding Rows}" />
+                                        <TextBlock x:Name="EmptyHint" Margin="20,16" Style="{StaticResource MutedText}" FontSize="14"
+                                                   Text="Aucune liaison dans ce mode. Ajoutez-en une ci-dessous." Visibility="Collapsed" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Button x:Name="AddButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="2,22,0,0" FontSize="19" Padding="20,10"
+                                        Click="OnAddClick">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="M 8,0 L 8,16 M 0,8 L 16,8" Stroke="White" StrokeThickness="1.6" Margin="0,0,14,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="Ajouter une liaison" />
+                                    </StackPanel>
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Touche, clic ou bouton de manette…" Command="{Binding AddBindingCommand}" />
+                                            <MenuItem Header="Groupe de 4 touches → stick" Command="{Binding AddStickGroupCommand}" />
+                                            <MenuItem Header="Déplacement souris → stick" Command="{Binding AddMouseStickCommand}" />
+                                            <Separator />
+                                            <MenuItem Header="Stick de la manette → déplacement souris" Command="{Binding AddPadMouseCommand}" />
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+
+                                <StackPanel Visibility="{Binding Selected.MouseStickEnabled, Converter={StaticResource BoolToVisibility}}" Margin="4,30,4,0">
+                                    <TextBlock Text="Sensibilité souris" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="22" />
+                                            <ColumnDefinition Width="90" />
+                                        </Grid.ColumnDefinitions>
+                                        <Slider Minimum="0.2" Maximum="10" SmallChange="0.05" LargeChange="0.5" Value="{Binding Selected.MouseSensitivity}" />
+                                        <Border Grid.Column="2" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1.2" CornerRadius="8" Padding="0,6">
+                                            <TextBlock Text="{Binding Selected.MouseSensitivity, StringFormat={}{0:0.00}}" FontSize="19" HorizontalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+
+                                <StackPanel Margin="4,30,4,0">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsPadMode}" Value="True" />
+                                                        <Condition Binding="{Binding Selected.PadMouseEnabled}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="Stick → souris" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                    <Grid DataContext="{Binding Selected}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="22" />
+                                            <ColumnDefinition Width="110" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="46" />
+                                            <RowDefinition Height="46" />
+                                            <RowDefinition Height="46" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="Vitesse" Style="{StaticResource SettingLabel}" FontSize="17" />
+                                        <Slider Grid.Column="1" Minimum="100" Maximum="5000" SmallChange="50" LargeChange="250" VerticalAlignment="Center"
+                                                Value="{Binding PadMouseSpeed}" ToolTip="Pixels par seconde avec le stick poussé à fond" />
+                                        <Border Grid.Column="3" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1.2" CornerRadius="8" Padding="0,6" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding PadMouseSpeed, StringFormat={}{0:0} px/s}" FontSize="17" HorizontalAlignment="Center" />
+                                        </Border>
+                                        <TextBlock Grid.Row="1" Text="Zone morte" Style="{StaticResource SettingLabel}" FontSize="17" />
+                                        <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="0.6" SmallChange="0.01" LargeChange="0.05" VerticalAlignment="Center"
+                                                Value="{Binding PadMouseDeadzone}" ToolTip="En dessous de cette inclinaison, le curseur ne bouge pas" />
+                                        <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding PadMouseDeadzone, StringFormat={}{0:P0}}" Style="{StaticResource SettingLabel}" FontSize="17" HorizontalAlignment="Center" />
+                                        <TextBlock Grid.Row="2" Text="Précision" Style="{StaticResource SettingLabel}" FontSize="17" />
+                                        <Slider Grid.Row="2" Grid.Column="1" Minimum="1" Maximum="3" SmallChange="0.1" LargeChange="0.5" VerticalAlignment="Center"
+                                                Value="{Binding PadMouseCurve}" ToolTip="1 = linéaire ; plus haut = mouvements lents plus fins près du centre" />
+                                        <TextBlock Grid.Row="2" Grid.Column="3" Text="{Binding PadMouseCurve, StringFormat={}{0:0.0}}" Style="{StaticResource SettingLabel}" FontSize="17" HorizontalAlignment="Center" />
+                                        <CheckBox Grid.Row="3" Grid.ColumnSpan="4" Content="Inverser l'axe vertical" IsChecked="{Binding PadMouseInvertY}" Margin="0,6,0,0" />
+                                    </Grid>
+                                </StackPanel>
+
+                                <Button Style="{StaticResource IconButton}" HorizontalAlignment="Left" Margin="0,22,0,0" Command="{Binding ToggleAdvancedCommand}"
+                                        Foreground="{StaticResource MutedTextBrush}" FontSize="14">
+                                    <TextBlock>
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="▸  Réglages avancés du profil (souris, blocage des entrées)" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsAdvancedOpen}" Value="True">
+                                                        <Setter Property="Text" Value="▾  Réglages avancés du profil (souris, blocage des entrées)" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Button>
+                                <Grid Visibility="{Binding IsAdvancedOpen, Converter={StaticResource BoolToVisibility}}" Margin="8,8,4,0">
+                                    <Grid DataContext="{Binding Selected}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="Souris → stick" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                            <CheckBox Content="Activée" IsChecked="{Binding MouseStickEnabled}" />
+                                            <Grid IsEnabled="{Binding MouseStickEnabled}" Margin="0,6,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="130" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="56" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="34" />
+                                                    <RowDefinition Height="34" />
+                                                    <RowDefinition Height="34" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Text="Anti zone morte" Style="{StaticResource SettingLabel}" />
+                                                <Slider Grid.Column="1" Minimum="0" Maximum="0.5" Value="{Binding MouseAntiDeadzone}" />
+                                                <TextBlock Grid.Column="2" Text="{Binding MouseAntiDeadzone, StringFormat={}{0:P0}}" Style="{StaticResource SettingLabel}" HorizontalAlignment="Right" />
+                                                <TextBlock Grid.Row="1" Text="Lissage" Style="{StaticResource SettingLabel}" />
+                                                <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="0.9" Value="{Binding MouseSmoothing}" />
+                                                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding MouseSmoothing, StringFormat={}{0:P0}}" Style="{StaticResource SettingLabel}" HorizontalAlignment="Right" />
+                                                <TextBlock Grid.Row="2" Text="Retour au neutre" Style="{StaticResource SettingLabel}" />
+                                                <Slider Grid.Row="2" Grid.Column="1" Minimum="10" Maximum="200" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding MouseReleaseDelayMs}" />
+                                                <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding MouseReleaseDelayMs, StringFormat={}{0} ms}" Style="{StaticResource SettingLabel}" HorizontalAlignment="Right" />
+                                                <CheckBox Grid.Row="3" Grid.ColumnSpan="3" Content="Inverser l'axe vertical" IsChecked="{Binding MouseInvertY}" />
+                                            </Grid>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Ce que voit le jeu" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                            <CheckBox Content="Masquer les touches remappées" IsChecked="{Binding BlockMappedKeys}" />
+                                            <CheckBox Content="Masquer les clics remappés" IsChecked="{Binding BlockMappedMouseButtons}" />
+                                            <CheckBox Content="Figer le curseur (souris → stick)" IsChecked="{Binding BlockMouseMovement}" />
+                                            <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,8,0,0"
+                                                       Text="Sans blocage, le jeu reçoit aussi le clavier et la souris. La manette physique reste toujours visible (V1)." />
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </DockPanel>
+
+                <!-- ============ live pad -->
+                <Border Grid.Row="1" Grid.Column="4" Style="{StaticResource Glass}" Padding="22,20">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="11" Height="11" Margin="0,0,10,0">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="#555555" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding PanelConnected}" Value="True">
+                                                    <Setter Property="Fill" Value="White" />
+                                                    <Setter Property="Effect" Value="{StaticResource Glow}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <TextBlock Text="{Binding PanelStatus}" FontSize="17" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding PanelTitle}" FontSize="26" FontWeight="SemiBold" />
+                        </DockPanel>
+
+                        <!-- which controller: physical one read (pad mode) or kind of emulated pad (keyboard mode) -->
+                        <Border DockPanel.Dock="Top" Margin="0,14,0,0" CornerRadius="10" BorderThickness="1"
+                                BorderBrush="{StaticResource GlassBorderBrush}" Background="#10FFFFFF" Padding="4,2">
+                            <Grid>
+                                <ComboBox ItemsSource="{Binding PhysicalPadOptions}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding Selected.PhysicalPadChoice}" FontSize="15"
+                                          Visibility="{Binding IsPadMode, Converter={StaticResource BoolToVisibility}}"
+                                          ToolTip="Manette physique lue par ce profil : n'importe quelle manette Xbox, PlayStation, Switch ou générique" />
+                                <ComboBox ItemsSource="{Binding VirtualPadTypes}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding Selected.VirtualPad}" FontSize="15"
+                                          Visibility="{Binding IsKeyboardMode, Converter={StaticResource BoolToVisibility}}"
+                                          ToolTip="Type de manette émulée par ce profil" />
+                            </Grid>
+                        </Border>
+
+                        <StackPanel DockPanel.Dock="Bottom">
+                            <TextBlock Text="{Binding PanelDetail}" Style="{StaticResource MutedText}" FontSize="13" Margin="0,8,0,0" />
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0" Visibility="{Binding DriverMissing, Converter={StaticResource BoolToVisibility}}">
+                                <Button Style="{StaticResource GhostButton}" Content="Installer ViGEmBus" Command="{Binding InstallDriverCommand}" Margin="0,0,10,0" />
+                                <Button Style="{StaticResource GhostButton}" Content="Réessayer" Command="{Binding RetryPadCommand}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Grid DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock Text="Stick gauche" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                <controls:StickBox X="{Binding LeftX}" Y="{Binding LeftY}" Width="150" Height="150" />
+                                <TextBlock Text="{Binding LeftText}" FontSize="16" HorizontalAlignment="Center" Margin="0,10,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" HorizontalAlignment="Center">
+                                <TextBlock Text="Stick droit" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                <controls:StickBox X="{Binding RightX}" Y="{Binding RightY}" Width="150" Height="150" />
+                                <TextBlock Text="{Binding RightText}" FontSize="16" HorizontalAlignment="Center" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <controls:GamepadView State="{Binding PanelState}" IsLive="{Binding PanelConnected}" Family="{Binding PanelFamily}" Margin="0,18,0,0"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- ================================================= settings overlay -->
+            <Grid Grid.Row="1" Background="#B8000000">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Setter Property="Opacity" Value="0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSettingsOpen}" Value="True">
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility">
+                                                <DiscreteObjectKeyFrame KeyTime="0" Value="{x:Static Visibility.Visible}" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22" />
+
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                                <DataTrigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16" />
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility">
+                                                <DiscreteObjectKeyFrame KeyTime="0:0:0.16" Value="{x:Static Visibility.Collapsed}" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.ExitActions>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <Border x:Name="SettingsPanel" Style="{StaticResource Glass}" Background="{StaticResource GlassStrongBrush}" Width="860" Margin="0,20,0,30" Padding="30,24"
+                        RenderTransformOrigin="0.5,0.4">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="SettingsScale" ScaleX="1" ScaleY="1" />
+                    </Border.RenderTransform>
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Fermer" Command="{Binding CloseSettingsCommand}" />
+                            <TextBlock Text="Réglages" FontSize="30" FontWeight="Bold" />
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock Text="Raccourci de suspension" Style="{StaticResource SectionText}" />
+                                <TextBlock Style="{StaticResource MutedText}" FontSize="14" Margin="0,0,0,10"
+                                           Text="Raccourci global, actif même en jeu. À la suspension, toutes les touches émulées sont relâchées et la manette virtuelle revient au neutre." />
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource Keycap}">
+                                        <TextBlock Text="{Binding HotkeyText}" FontWeight="Bold" FontSize="16" />
+                                    </Border>
+                                    <Button Command="{Binding CaptureHotkeyCommand}" Margin="8,0,0,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                                <Setter Property="Content" Value="Modifier" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCapturingHotkey}" Value="True">
+                                                        <Setter Property="Content" Value="Appuyez sur la combinaison… (Échap pour annuler)" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </StackPanel>
+                                <CheckBox Content="Démarrer avec le remappage suspendu" IsChecked="{Binding StartSuspended}" Margin="0,12,0,26" />
+
+                                <TextBlock Text="Animations" Style="{StaticResource SectionText}" />
+                                <TextBlock Style="{StaticResource MutedText}" FontSize="14" Margin="0,0,0,6"
+                                           Text="Fond lumineux animé, rendu par la carte graphique et mis en pause quand la fenêtre est réduite. Il tourne sur le fil de l'interface, jamais sur celui du remappage : il n'ajoute aucune latence." />
+                                <CheckBox Content="Animer l'arrière-plan" IsChecked="{Binding AnimationEnabled}" />
+                                <Grid Margin="0,6,0,26" Width="560" HorizontalAlignment="Left">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="64" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="36" />
+                                        <RowDefinition Height="36" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="Vitesse" Style="{StaticResource SettingLabel}" />
+                                    <Slider Grid.Column="1" Minimum="0.25" Maximum="2" Value="{Binding AnimationSpeed}" IsEnabled="{Binding AnimationEnabled}" />
+                                    <TextBlock Grid.Column="2" Text="{Binding AnimationSpeed, StringFormat={}{0:0.00}×}" Style="{StaticResource SettingLabel}" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Row="1" Text="Luminosité" Style="{StaticResource SettingLabel}" />
+                                    <Slider Grid.Row="1" Grid.Column="1" Minimum="0.2" Maximum="1.5" Value="{Binding AnimationBrightness}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding AnimationBrightness, StringFormat={}{0:P0}}" Style="{StaticResource SettingLabel}" HorizontalAlignment="Right" />
+                                </Grid>
+
+                                <TextBlock Text="Mises à jour" Style="{StaticResource SectionText}" />
+                                <StackPanel DataContext="{Binding Updates}" Margin="0,0,0,26">
+                                    <TextBlock Style="{StaticResource MutedText}" FontSize="14" LineHeight="20" TextWrapping="Wrap"
+                                               Text="PadForge consulte la page publique de ses versions sur GitHub, sans compte et sans envoyer de donnée personnelle. Avant l'installation, l'empreinte SHA-256 de l'installateur est vérifiée. Vos profils sont conservés." />
+                                    <TextBlock Text="{Binding CurrentVersionText}" FontWeight="SemiBold" Margin="0,10,0,6" />
+                                    <CheckBox Content="Rechercher les mises à jour automatiquement" IsChecked="{Binding CheckAutomatically}" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                        <Button Style="{StaticResource GhostButton}" Content="Vérifier maintenant" Command="{Binding CheckCommand}" FontSize="14" />
+                                        <Button Style="{StaticResource GhostButton}" Content="Page des versions" Command="{Binding OpenReleaseCommand}" FontSize="14" Margin="8,0,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Status}" Style="{StaticResource MutedText}" FontSize="14" Margin="0,10,0,0" TextWrapping="Wrap" />
+                                    <ProgressBar Height="4" Margin="0,8,0,0" Maximum="1" Value="{Binding Progress}" Width="560" HorizontalAlignment="Left"
+                                                 Foreground="White" Background="#33FFFFFF" BorderThickness="0"
+                                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                                    <Border Style="{StaticResource Glass}" Padding="18,14" Margin="0,12,0,0"
+                                            Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVisibility}}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Available.Title}" FontSize="18" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Notes}" Style="{StaticResource MutedText}" FontSize="14" TextWrapping="Wrap" Margin="0,6,0,0" MaxHeight="160" />
+                                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                                <Button Style="{StaticResource WhiteButton}" Content="{Binding InstallLabel}" Command="{Binding InstallCommand}" FontSize="14" Padding="18,8" />
+                                                <Button Style="{StaticResource GhostButton}" Content="Ignorer cette version" Command="{Binding SkipCommand}" FontSize="14" Margin="10,0,0,0" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <TextBlock Text="Pilote de manette virtuelle (ViGEmBus)" Style="{StaticResource SectionText}" />
+                                <TextBlock Style="{StaticResource MutedText}" FontSize="14" LineHeight="20">
+                                    ViGEmBus 1.22.0 (Nefarius Software Solutions) : pilote gratuit, signé, licence BSD-3-Clause. Son installation demande
+                                    les droits administrateur, mais en général aucun redémarrage. Le projet est archivé depuis 2023 et ne reçoit plus de mises à jour.
+                                    Les fonctions manette → clavier n'en ont pas besoin.
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,26">
+                                    <TextBlock VerticalAlignment="Center" Margin="0,0,14,0" FontWeight="SemiBold">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="✗ Non installé" />
+                                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DriverInstalled}" Value="True">
+                                                        <Setter Property="Text" Value="✓ Installé" />
+                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <Button Style="{StaticResource GhostButton}" Content="Installer / réparer" Command="{Binding InstallDriverCommand}" FontSize="14" />
+                                </StackPanel>
+
+                                <TextBlock Text="Quelles entrées physiques le jeu voit-il ?" Style="{StaticResource SectionText}" />
+                                <TextBlock Style="{StaticResource MutedText}" FontSize="14" LineHeight="20" Margin="0,0,0,26">
+                                    <Run FontWeight="SemiBold" Foreground="White">Clavier et souris → manette :</Run>
+                                    sans blocage, le jeu reçoit les touches et la souris en plus de la manette virtuelle. Les options « Masquer » du profil
+                                    interceptent les touches et clics remappés grâce à un hook bas niveau. Windows ne les transmet alors plus à aucune application,
+                                    y compris en Raw Input. Les autres touches passent toujours.<LineBreak /><LineBreak />
+                                    <Run FontWeight="SemiBold" Foreground="White">Manette → clavier et souris :</Run>
+                                    la manette physique reste visible (XInput, DirectInput, Windows.Gaming.Input). Le jeu voit à la fois le bouton A et la touche E.
+                                    Masquer la manette demande un pilote de filtrage (HidHide), non intégré à la V1.<LineBreak /><LineBreak />
+                                    <Run FontWeight="SemiBold" Foreground="White">Limites :</Run>
+                                    pour un jeu lancé en administrateur, lancez aussi PadForge en administrateur. Certains anti-triches refusent les entrées
+                                    injectées ou les manettes virtuelles.
+                                </TextBlock>
+
+                                <TextBlock Text="Données et licence" Style="{StaticResource SectionText}" />
+                                <TextBlock Style="{StaticResource MutedText}" FontSize="14">
+                                    <Run Text="Profils enregistrés dans : " /><Run Text="{Binding DataFolder, Mode=OneWay}" Foreground="White" />
+                                </TextBlock>
+                                <Button Style="{StaticResource GhostButton}" Content="Ouvrir le dossier" HorizontalAlignment="Left" FontSize="14" Margin="0,10,0,14"
+                                        Command="{Binding OpenDataFolderCommand}" />
+                                <TextBlock Style="{StaticResource MutedText}" FontSize="13"
+                                           Text="PadForge est un logiciel libre (MIT), sans compte, sans publicité et sans fonction payante. Composants tiers : ViGEmBus (BSD-3-Clause) et Nefarius.ViGEm.Client (MIT), © Nefarius Software Solutions e.U. ; SDL 3 (zlib), © Sam Lantinga, pour la lecture des manettes non-Xbox." />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

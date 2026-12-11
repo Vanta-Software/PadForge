@@ -1,0 +1,288 @@
+﻿using System.Diagnostics;
+using Nefarius.ViGEm.Client.Exceptions;
+using PadForge.Core.Engine;
+using PadForge.Core.Model;
+
+namespace PadForge.Windows;
+
+public enum VirtualPadStatus
+{
+    /// <summary>The active profile does not use the virtual pad.</summary>
+    NotNeeded,
+    Connecting,
+    Connected,
+    /// <summary>ViGEmBus is not installed.</summary>
+    DriverMissing,
+    Error,
+}
+
+/// <summary>
+/// Wires the platform adapters to the <see cref="RemapEngine"/>: input hooks, controller polling
+/// (XInput + SDL for every other controller), SendInput output and the ViGEm virtual pad
+/// (Xbox 360 or DualShock 4), all driven by a ~1 kHz loop thread.
+/// Guarantees that every emulated input is released and the virtual pad centred on profile
+/// change, suspension, pad disconnection and shutdown.
+/// </summary>
+public sealed class RemapHost : IDisposable
+{
+    private static readonly TimeSpan PadRetryDelay = TimeSpan.FromSeconds(5);
+
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly SendInputInjector _injector = new();
+    private readonly XInputReader _xinput = new();
+    private readonly SdlPadReader _sdl = new();
+    private readonly List<PhysicalPad> _padsBuffer = new();
+    private readonly Func<VirtualPadType, IVirtualPad> _padFactory;
+    private volatile string? _physicalKey;
+    private volatile int _virtualType; // VirtualPadType
+    private InputHookThread? _hooks;
+    private Thread? _loop;
+    private volatile bool _running;
+    private volatile bool _wantPad;
+    private volatile bool _replacePad;
+
+    private IVirtualPad? _pad;
+    private TimeSpan _nextPadAttempt;
+    private bool[] _physicalAtPadConnect = new bool[XInputReader.SlotCount];
+    private GamepadState _lastSubmitted;
+    private TimeSpan _lastSubmitTime;
+    private int _lastPhysicalCount;
+
+    private readonly object _statusGate = new();
+    private VirtualPadStatus _padStatus = VirtualPadStatus.NotNeeded;
+    private string _padMessage = "";
+    private int? _padSlot;
+    private PhysicalPadsSnapshot _physical = PhysicalPadsSnapshot.Empty;
+    private string[] _padsSignature = Array.Empty<string>();
+    private GamepadState _virtual;
+
+    public RemapHost(Func<VirtualPadType, IVirtualPad>? padFactory = null)
+    {
+        _padFactory = padFactory ?? ViGEmVirtualPad.Create;
+        Engine = new RemapEngine(_injector);
+    }
+
+    public RemapEngine Engine { get; }
+
+    public VirtualPadStatus PadStatus { get { lock (_statusGate) return _padStatus; } }
+    public string PadMessage { get { lock (_statusGate) return _padMessage; } }
+    public int? VirtualPadSlot { get { lock (_statusGate) return _padSlot; } }
+    public PhysicalPadsSnapshot Physical { get { lock (_statusGate) return _physical; } }
+    public GamepadState VirtualOutput { get { lock (_statusGate) return _virtual; } }
+
+    /// <summary>Kind of the virtual pad requested by the active profile.</summary>
+    public VirtualPadType VirtualPadType => (VirtualPadType)_virtualType;
+
+    /// <summary>Why controllers other than XInput cannot be read, or null when SDL works.</summary>
+    public string? SdlError => _sdl.Error;
+
+    /// <summary>Raised on the loop thread when physical controllers are plugged or unplugged.</summary>
+    public event Action? PhysicalPadsChanged;
+
+    public void Start()
+    {
+        if (_running) return;
+        _hooks = new InputHookThread(Engine, _clock);
+        _hooks.Start();
+        _running = true;
+        _loop = new Thread(Loop) { IsBackground = true, Name = "PadForge engine loop", Priority = ThreadPriority.AboveNormal };
+        _loop.Start();
+    }
+
+    public void ApplyProfile(Profile? profile)
+    {
+        Engine.SetProfile(profile);
+        _physicalKey = profile?.PhysicalPad;
+        var type = (int)(profile?.VirtualPad ?? VirtualPadType.Xbox360);
+        if (type != _virtualType)
+        {
+            _virtualType = type;
+            _replacePad = true; // the loop thread swaps the controller kind
+        }
+        _wantPad = profile?.UsesVirtualPad == true;
+        _nextPadAttempt = TimeSpan.Zero; // retry immediately (e.g. after installing the driver)
+    }
+
+    /// <summary>Forces a new attempt to open the virtual pad (after installing ViGEmBus).</summary>
+    public void RetryVirtualPad() => _nextPadAttempt = TimeSpan.Zero;
+
+    private void Loop()
+    {
+        Native.timeBeginPeriod(1);
+        if (!_sdl.Initialize()) Trace.WriteLine("PadForge: " + _sdl.Error);
+        try
+        {
+            while (_running)
+            {
+                var now = _clock.Elapsed;
+                try
+                {
+                    Step(now);
+                }
+                catch (Exception ex)
+                {
+                    SetStatus(VirtualPadStatus.Error, "Erreur interne : " + ex.Message);
+                    DropPad();
+                    _nextPadAttempt = now + PadRetryDelay;
+                }
+                Thread.Sleep(1);
+            }
+        }
+        finally
+        {
+            _sdl.Dispose();
+            Native.timeEndPeriod(1);
+        }
+    }
+
+    private void Step(TimeSpan now)
+    {
+        ManagePadLifecycle(now);
+
+        var padSlot = _pad?.UserIndex;
+        _padsBuffer.Clear();
+        _xinput.Poll(now, slot => IsVirtualSlot(slot, padSlot), _padsBuffer);
+        _sdl.Poll(now, _padsBuffer);
+        var physical = new PhysicalPadsSnapshot(_padsBuffer.ToArray(), _physicalKey);
+        Engine.OnPhysicalPad(physical.Merged);
+
+        var state = Engine.Tick(now);
+        if (_pad is { IsConnected: true } pad
+            && (state != _lastSubmitted || now - _lastSubmitTime > TimeSpan.FromMilliseconds(250)))
+        {
+            pad.Submit(state);
+            _lastSubmitted = state;
+            _lastSubmitTime = now;
+        }
+
+        lock (_statusGate)
+        {
+            _physical = physical;
+            _virtual = _pad is { IsConnected: true } ? state : GamepadState.Neutral;
+            _padSlot = padSlot;
+        }
+
+        if (physical.ConnectedCount != _lastPhysicalCount || PadsSignatureChanged(physical))
+        {
+            _lastPhysicalCount = physical.ConnectedCount;
+            PhysicalPadsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Excludes our own virtual pad from the physical pads. Until Windows reports its slot,
+    /// any slot that was not a physical pad when we plugged the virtual one is treated as suspect.
+    /// </summary>
+    private bool IsVirtualSlot(int slot, int? padSlot)
+    {
+        if (_pad is not { IsConnected: true, UsesXInputSlot: true }) return false;
+        if (padSlot is { } s) return s == slot;
+        return !_physicalAtPadConnect[slot];
+    }
+
+    private bool PadsSignatureChanged(PhysicalPadsSnapshot physical)
+    {
+        // allocation-free comparison (runs every millisecond)
+        var same = physical.Pads.Count == _padsSignature.Length;
+        for (var i = 0; same && i < _padsSignature.Length; i++) same = physical.Pads[i].Key == _padsSignature[i];
+        if (same) return false;
+        _padsSignature = physical.Pads.Select(p => p.Key).ToArray();
+        return true;
+    }
+
+    private void ManagePadLifecycle(TimeSpan now)
+    {
+        if (_replacePad)
+        {
+            _replacePad = false;
+            if (_pad is not null) DropPad();
+            _nextPadAttempt = TimeSpan.Zero;
+        }
+
+        if (!_wantPad)
+        {
+            if (_pad is not null) DropPad();
+            SetStatus(VirtualPadStatus.NotNeeded, "Le profil actif n'utilise pas la manette virtuelle.");
+            return;
+        }
+
+        if (_pad is { IsConnected: true })
+        {
+            var slot = _pad.UserIndex;
+            var kind = ViGEmVirtualPad.DisplayName(VirtualPadType);
+            SetStatus(VirtualPadStatus.Connected, slot is { } s
+                ? $"Manette virtuelle {kind} connectée (emplacement XInput {s + 1})."
+                : $"Manette virtuelle {kind} connectée.");
+            return;
+        }
+
+        if (now < _nextPadAttempt) return;
+        SetStatus(VirtualPadStatus.Connecting, "Connexion de la manette virtuelle…");
+        try
+        {
+            _pad ??= _padFactory(VirtualPadType);
+            _physicalAtPadConnect = Enumerable.Range(0, XInputReader.SlotCount).Select(_xinput.IsConnected).ToArray();
+            _pad.Connect();
+            _lastSubmitted = GamepadState.Neutral;
+        }
+        catch (VigemBusNotFoundException)
+        {
+            DropPad();
+            SetStatus(VirtualPadStatus.DriverMissing,
+                "Pilote ViGEmBus introuvable. Installez-le (voir Paramètres) puis cliquez sur « Réessayer ».");
+            _nextPadAttempt = now + PadRetryDelay;
+        }
+        catch (Exception ex)
+        {
+            DropPad();
+            SetStatus(VirtualPadStatus.Error, "Impossible de créer la manette virtuelle : " + ex.Message);
+            _nextPadAttempt = now + PadRetryDelay;
+        }
+    }
+
+    private void DropPad()
+    {
+        var pad = _pad;
+        _pad = null;
+        if (pad is null) return;
+        try
+        {
+            pad.Submit(GamepadState.Neutral);
+        }
+        catch
+        {
+            // ignore
+        }
+        try
+        {
+            pad.Dispose();
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private void SetStatus(VirtualPadStatus status, string message)
+    {
+        lock (_statusGate)
+        {
+            _padStatus = status;
+            _padMessage = message;
+        }
+    }
+
+    public void Dispose()
+    {
+        // 1. release every emulated key/button and centre the pad
+        Engine.SetProfile(null);
+        // 2. stop the loop, then push the neutral report and unplug
+        _running = false;
+        _loop?.Join(1000);
+        DropPad();
+        // 3. make sure queued key-ups reach Windows before unhooking
+        _injector.Flush(TimeSpan.FromMilliseconds(500));
+        _hooks?.Dispose();
+        _injector.Dispose();
+    }
+}

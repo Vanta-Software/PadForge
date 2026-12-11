@@ -1,0 +1,166 @@
+# PadForge
+
+Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
+
+- **n'importe quelle manette → clavier et souris** (ex. bouton A / Croix → touche E) : Xbox et XInput,
+  PlayStation (DualShock 3/4, DualSense), Nintendo (Switch Pro, Joy-Con) et manettes génériques, en USB ou Bluetooth.
+  Chaque profil lit toutes les manettes ou une manette précise ;
+- **clavier et souris → manette virtuelle au choix** par profil : **Xbox 360** (XInput) ou **DualShock 4**
+  (PlayStation 4), avec la souris sur un stick ;
+- interface « verre fumé » noir et blanc avec un fond de rubans lumineux animé (rendu GPU, réglable ou désactivable).
+- profils locaux en JSON, raccourci global de suspension, blocage optionnel des entrées remappées.
+
+Licence MIT. Pas de compte, pas de publicité, pas d'abonnement, aucune fonction payante.
+
+## Composant de manette virtuelle
+
+| | |
+|---|---|
+| Composant | **ViGEmBus 1.22.0** (Nefarius Software Solutions e.U.) |
+| Licence | BSD-3-Clause : redistribution libre, y compris du binaire |
+| Signature | Installateur Authenticode valide (DigiCert). Pilote signé pour Windows 10/11 x64 |
+| Maintenance | **Archivé depuis novembre 2023** : il fonctionne, mais il ne recevra plus de correctifs |
+| Installation | Droits administrateur requis. En général pas de redémarrage. Compatible Secure Boot |
+| Client .NET | Nefarius.ViGEm.Client 1.21.256 (MIT, NuGet) |
+
+Aucune alternative gratuite, signée et encore maintenue n'offre aujourd'hui une manette XInput virtuelle.
+L'architecture isole donc le pilote derrière l'interface `IVirtualPad`, pour pouvoir le remplacer sans toucher au moteur.
+
+## Lecture des manettes physiques
+
+| | |
+|---|---|
+| Manettes Xbox / XInput | API XInput de Windows (aucune dépendance) |
+| Toutes les autres | **SDL 3.4.22** (`SDL3.dll`, build officiel win32-x64, licence zlib, SHA-256 vérifié) |
+| Disposition | positionnelle : le bouton du bas est « A » sur Xbox, « Croix » sur PlayStation, « B » sur Switch |
+
+Les manettes créées par ViGEmBus (celles de PadForge ou d'un autre outil) sont reconnues dans l'arbre des
+périphériques Windows et ne sont jamais relues comme manettes physiques : pas de boucle. Une manette inconnue de SDL
+est lue avec une disposition générique (axes 1-4 = sticks, boutons 1-4 = A B X Y…).
+
+## Installation
+
+### Avec l'installateur
+
+1. Lancez `PadForge-1.0.0-setup-x64.exe`. Il demande les droits administrateur.
+2. Laissez cochée l'option « Installer le pilote ViGEmBus ». L'assistant officiel de ViGEmBus s'ouvre ; acceptez sa licence.
+3. Lancez PadForge depuis le menu Démarrer.
+
+L'exécutable n'est pas signé : SmartScreen affichera « Windows a protégé votre ordinateur ». Cliquez sur
+« Informations complémentaires », puis « Exécuter quand même ». Si **Smart App Control** est actif, Windows bloque
+les exécutables non signés ; il faut alors signer l'application (voir « Suite »).
+
+### Version portable
+
+1. Décompressez `PadForge-1.0.0-portable-x64.zip`.
+2. Installez le pilote : `redist\ViGEmBus_1.22.0_x64_x86_arm64.exe`, ou bouton « Installer ViGEmBus » dans l'application.
+3. Lancez `PadForge.exe`. Les fonctions manette → clavier marchent même sans le pilote.
+
+Les profils sont enregistrés dans `%APPDATA%\PadForge`. La variable d'environnement `PADFORGE_DATA_DIR` permet de choisir un autre dossier.
+
+Lien permanent vers le dernier installateur (pour un site web) :
+`https://github.com/Vanta-Software/PadForge/releases/latest/download/PadForge-setup-x64.exe`
+
+## Mises à jour
+
+PadForge consulte la page publique des versions du dépôt GitHub au démarrage, puis toutes les 6 heures. Il le fait
+sans compte et n'envoie aucune donnée personnelle. On peut couper cette vérification dans Réglages → Mises à jour.
+
+Quand une version plus récente existe, un bouton « Mise à jour x.y.z » apparaît dans la barre de titre. L'installation
+se fait en quatre étapes :
+
+1. PadForge télécharge l'installateur.
+2. Il vérifie son empreinte SHA-256, publiée par GitHub ou à défaut dans `SHA256SUMS.txt`. Si elle ne correspond pas,
+   la mise à jour est refusée.
+3. Il lance l'installateur en mode silencieux, ce qui demande les droits administrateur.
+4. L'installateur ferme PadForge, remplace les fichiers et le relance.
+
+Les profils sont conservés. Une copie portable ouvre simplement la page de la nouvelle version.
+
+Pour tester sans rien installer : `PadForge.SelfTest.exe --update`. Il télécharge le dernier installateur et vérifie son empreinte.
+
+### Publier une version
+
+1. Augmentez `<Version>` dans `Directory.Build.props`, enregistrez le changement dans git (commit) et envoyez-le sur GitHub (push).
+2. Vérifiez que `gh auth status` montre le compte propriétaire du dépôt comme compte actif.
+3. Lancez `powershell -ExecutionPolicy Bypass -File release.ps1 -Notes "Nouveautés…"`.
+
+Le script compile, puis crée la version `vX.Y.Z` sur GitHub avec quatre fichiers : l'installateur, sa copie au nom fixe,
+la version portable et `SHA256SUMS.txt`.
+
+## Compiler
+
+Prérequis : SDK .NET 8. Inno Setup 6 est facultatif ; il sert uniquement à produire l'installateur.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+Le script lance les tests unitaires, publie une version autonome (aucun runtime .NET requis sur le PC cible),
+vérifie la signature de ViGEmBus, puis produit `artifacts\PadForge-<version>-portable-x64.zip` et, si
+Inno Setup est présent, `artifacts\PadForge-<version>-setup-x64.exe`. La version vient de `Directory.Build.props`.
+
+Pour lancer seulement les tests : `dotnet test`.
+
+## Architecture
+
+```
+src/PadForge.Core      (net8.0, sans dépendance Windows)
+  Model/               profils, liaisons, état de manette
+  Engine/              RemapEngine (logique pure, testée), MouseStickProcessor
+  Storage/             JSON, profils par défaut
+src/PadForge.Windows   adaptateurs de périphériques
+  InputHookThread      hooks bas niveau clavier/souris + Raw Input (mouvement souris)
+  XInputReader         lecture des manettes Xbox / XInput
+  SdlPadReader         lecture des autres manettes via SDL 3 (PlayStation, Switch, génériques)
+  DeviceTree           reconnaissance des manettes virtuelles ViGEmBus
+  SendInputInjector    émission clavier/souris (codes de balayage)
+  ViGEmVirtualPad      manette virtuelle Xbox 360 ou DualShock 4
+  RemapHost            boucle ~1 kHz, cycle de vie, retour au neutre
+src/PadForge.App       interface WPF (MVVM)
+tests/PadForge.Core.Tests   tests xUnit du moteur et du stockage
+tools/PadForge.SelfTest     autotest des adaptateurs sur la machine réelle
+```
+
+**Pourquoi C#, .NET 8 et WPF :** accès natif direct à XInput, SendInput, aux hooks et à Raw Input ; client ViGEm
+officiel en .NET ; un seul langage pour l'interface et le moteur ; version LTS. Le moteur ne dépend pas de Windows :
+il est testé sans matériel.
+
+**Garanties de retour au neutre :** au changement de profil, à la suspension (bouton ou raccourci), à la
+déconnexion d'une manette physique et à la fermeture, le moteur relâche chaque touche et chaque bouton émulés,
+puis centre les sticks et les gâchettes avant de débrancher la manette virtuelle.
+
+## Ce que voit le jeu
+
+- **Clavier et souris → manette** : sans blocage, le jeu reçoit les entrées physiques **et** la manette virtuelle.
+  Les options de blocage du profil masquent les touches et clics remappés, ou figent le curseur, grâce aux hooks bas
+  niveau : ces entrées n'atteignent alors plus aucune application, y compris en Raw Input.
+- **Manette → clavier** : la manette physique reste visible. La masquer demanderait un pilote de filtrage
+  (HidHide), non intégré à la V1.
+- Pour un jeu lancé **en administrateur**, PadForge doit aussi être lancé en administrateur (isolation UIPI de Windows).
+- Certains anti-triches refusent les entrées injectées ou les manettes virtuelles.
+
+## Vérifications à faire sur le PC
+
+1. Lancer l'installateur ou ViGEmBus, puis `PadForge.SelfTest.exe` : tous les tests doivent être « OK ».
+2. Profil « Manette → clavier et souris » : dans le Bloc-notes, le bouton A (ou Croix sur une manette PlayStation) tape « e ».
+   Dans le panneau de droite, choisir une manette précise, puis vérifier que les autres sont ignorées.
+   « Ajouter une liaison » → « Stick de la manette → déplacement souris » : le stick choisi déplace le curseur
+   (vitesse, zone morte, précision et inversion verticale réglables sous le tableau).
+3. Profil ZQSD ou WASD : dans un testeur XInput, les touches pilotent le stick gauche, la souris le
+   stick droit, et le clic gauche la gâchette RT.
+4. Choisir « DualShock 4 » dans le panneau de droite : dans un testeur de manette HID (ou un jeu ou un émulateur
+   PlayStation), le clic gauche pilote R2.
+5. Relâcher les touches, arrêter la souris, puis appuyer sur F8 (modifiable dans Réglages) : la manette virtuelle revient au neutre.
+6. Fermer et relancer PadForge : les profils et le profil actif sont conservés.
+7. Si « Intégrité de la mémoire » (HVCI) est active : vérifier que ViGEmBus se charge (statut « connectée » dans le tableau de bord).
+
+## Suite (après la V1)
+
+- Remappage de la manette physique vers une autre manette virtuelle (ex. DualSense → Xbox 360) avec masquage HidHide.
+- Gyroscope et pavé tactile des manettes PlayStation.
+- Courbes de réponse avancées : courbes par axe, zones mortes, accélération de la souris.
+- Activation automatique des profils selon l'application au premier plan.
+- Couches de commandes : touches « Shift » de couche, appui long, double appui, macros.
+- Masquage de la manette physique via HidHide (optionnel), retour des vibrations vers la manette physique.
+- Signature de code des binaires, pour Smart App Control et SmartScreen.

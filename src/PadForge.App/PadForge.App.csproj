@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>PadForge</AssemblyName>
+    <RootNamespace>PadForge.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <!-- Optional branding: Assets\logo.png (title bar) and Assets\padforge.ico (exe icon). -->
+  <PropertyGroup Condition="Exists('Assets\padforge.ico')">
+    <ApplicationIcon>Assets\padforge.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PadForge.Core\PadForge.Core.csproj" />
+    <ProjectReference Include="..\PadForge.Windows\PadForge.Windows.csproj" />
+  </ItemGroup>
+
+</Project>

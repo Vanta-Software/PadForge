@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Single source of the version: build.ps1, release.ps1 and the installer read it from here. -->
+    <Version>1.0.0</Version>
+    <Company>PadForge contributors</Company>
+    <Product>PadForge</Product>
+    <Copyright>Copyright (c) 2026 PadForge contributors - MIT License</Copyright>
+    <!-- GitHub repository whose releases PadForge checks for updates ("owner/repo"; empty = no update check). -->
+    <PadForgeUpdateRepository>Vanta-Software/PadForge</PadForgeUpdateRepository>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="UpdateRepository" Value="$(PadForgeUpdateRepository)" />
+  </ItemGroup>
+</Project>

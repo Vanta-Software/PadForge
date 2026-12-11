@@ -1,0 +1,717 @@
+﻿using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using PadForge.Core.Model;
+using PadForge.Core.Storage;
+using PadForge.Windows;
+
+namespace PadForge.App.ViewModels;
+
+/// <summary>
+/// Main screen. The profile selected in the list is the active one (the one the engine runs);
+/// "Suspendre" pauses it. The table shows either keyboard/mouse sources or pad sources.
+/// </summary>
+public sealed class MainViewModel : ObservableObject, IDisposable
+{
+    private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
+
+    private readonly ProfileStore _store;
+    private readonly RemapHost _host;
+    private readonly Dispatcher _dispatcher;
+    private readonly AppSettings _settings;
+    private readonly DispatcherTimer _refresh;
+    private readonly DispatcherTimer _saveTimer;
+    private readonly HashSet<ProfileViewModel> _dirty = new();
+    private DispatcherTimer? _captureTimeout;
+    private Action? _cancelCaptureUi;
+    private List<object?> _layout = new();
+
+    private ProfileViewModel? _selected;
+    private bool _isPadMode;
+    private bool _isSuspended;
+    private bool _isSettingsOpen;
+    private bool _isAdvancedOpen;
+    private bool _isCapturingHotkey;
+    private bool _settingsDirty;
+    private string _statusMessage = "";
+
+    private GamepadState _panelState;
+    private bool _panelConnected;
+    private string _panelStatus = "";
+    private string _panelDetail = "";
+    private bool _driverMissing;
+
+    public MainViewModel(ProfileStore store, RemapHost host, Dispatcher dispatcher)
+    {
+        _store = store;
+        _host = host;
+        _dispatcher = dispatcher;
+
+        _store.SeedDefaultsIfEmpty();
+        _settings = _store.LoadSettings();
+
+        var errors = new List<string>();
+        Profiles = new ObservableCollection<ProfileViewModel>(_store.LoadProfiles(errors).Select(Wrap));
+        if (errors.Count > 0) StatusMessage = "Profils ignorés (illisibles) : " + string.Join(" ; ", errors);
+
+        _host.Engine.SetHotkey(_settings.ToggleHotkey);
+        _host.Engine.SuspendedChanged += s => _dispatcher.BeginInvoke(() => IsSuspended = s);
+        _host.Engine.SetSuspended(_settings.StartSuspended);
+        _isSuspended = _settings.StartSuspended;
+
+        _saveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => FlushSaves(), _dispatcher);
+        _saveTimer.Stop();
+
+        Updates = new UpdatesViewModel(_settings.Updates, SaveSettings,
+            () => System.Windows.Application.Current.Shutdown(), _dispatcher);
+
+        Selected = Profiles.FirstOrDefault(p => p.Id == _settings.ActiveProfileId) ?? Profiles.FirstOrDefault();
+
+        _refresh = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => RefreshLive(), _dispatcher);
+        _refresh.Start();
+
+        NewProfileCommand = new RelayCommand(NewProfile);
+        DuplicateProfileCommand = new RelayCommand(p => DuplicateProfile(p as ProfileViewModel ?? Selected));
+        DeleteProfileCommand = new RelayCommand(p => DeleteProfile(p as ProfileViewModel ?? Selected));
+        ImportProfileCommand = new RelayCommand(ImportProfile);
+        ExportProfileCommand = new RelayCommand(ExportProfile, () => Selected is not null);
+        ToggleSuspendCommand = new RelayCommand(() => _host.Engine.ToggleSuspended(), () => Selected is not null);
+        AddBindingCommand = new RelayCommand(AddBinding, () => Selected is not null);
+        AddStickGroupCommand = new RelayCommand(AddStickGroup, () => Selected is not null);
+        AddMouseStickCommand = new RelayCommand(() => { if (Selected is not null) Selected.MouseStickEnabled = true; },
+            () => Selected is { MouseStickEnabled: false });
+        AddPadMouseCommand = new RelayCommand(() =>
+        {
+            if (Selected is not { } vm) return;
+            vm.PadMouseEnabled = true;
+            IsPadMode = true;
+            StatusMessage = "Le stick de la manette déplace maintenant la souris : réglez la vitesse ci-dessous.";
+        }, () => Selected is { PadMouseEnabled: false });
+        OpenSettingsCommand = new RelayCommand(() => IsSettingsOpen = true);
+        CloseSettingsCommand = new RelayCommand(() => { IsSettingsOpen = false; IsCapturingHotkey = false; });
+        ToggleAdvancedCommand = new RelayCommand(() => IsAdvancedOpen = !IsAdvancedOpen);
+        RetryPadCommand = new RelayCommand(() => _host.RetryVirtualPad());
+        InstallDriverCommand = new RelayCommand(InstallDriver);
+        OpenDataFolderCommand = new RelayCommand(() => OpenFolder(_store.RootDirectory));
+        CaptureHotkeyCommand = new RelayCommand(() => IsCapturingHotkey = true);
+    }
+
+    // ------------------------------------------------------------------ bindable state
+
+    public ObservableCollection<ProfileViewModel> Profiles { get; }
+
+    public ObservableCollection<RowViewModel> Rows { get; } = new();
+
+    public UpdatesViewModel Updates { get; }
+
+    /// <summary>Selected profile = active profile.</summary>
+    public ProfileViewModel? Selected
+    {
+        get => _selected;
+        set
+        {
+            if (value == _selected) return;
+            CancelCapture();
+            FlushSaves();
+            _selected = value;
+            foreach (var p in Profiles) p.IsActive = p == value;
+            _host.ApplyProfile(value?.ToModel());
+            if (value is not null) SyncPhysicalPadOptions(_host.Physical);
+            _settings.ActiveProfileId = value?.Id;
+            SaveSettings();
+            // open the tab that matches the profile's main use
+            if (value is not null)
+                IsPadMode = !value.UsesVirtualPad && (value.PadMouseEnabled || value.Mappings.Any(m => m.Source.Type == BindingType.Pad));
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(OutputHeader));
+            RebuildRows(force: true);
+        }
+    }
+
+    public bool IsPadMode
+    {
+        get => _isPadMode;
+        set
+        {
+            if (!SetField(ref _isPadMode, value)) return;
+            OnPropertyChanged(nameof(IsKeyboardMode));
+            OnPropertyChanged(nameof(PanelTitle));
+            OnPropertyChanged(nameof(OutputHeader));
+            RebuildRows(force: true);
+            RefreshLive();
+        }
+    }
+
+    public bool IsKeyboardMode
+    {
+        get => !_isPadMode;
+        set => IsPadMode = !value;
+    }
+
+    public string OutputHeader => IsPadMode ? "Sortie clavier et souris"
+        : Selected?.VirtualPad == VirtualPadType.DualShock4 ? "Sortie DualShock 4" : "Sortie XInput";
+
+    // ---- controller choice (right panel)
+    public IReadOnlyList<Choice> VirtualPadTypes => BindingOptions.VirtualPadTypes;
+
+    /// <summary>"Toutes les manettes" + connected controllers (+ the profile's controller when unplugged).</summary>
+    public ObservableCollection<PadChoice> PhysicalPadOptions { get; } = new() { new PadChoice("", AllPadsLabel) };
+    private bool _syncingPads;
+
+    /// <summary>Keeps the controller list in step with the connected pads, without disturbing the selection.</summary>
+    private void SyncPhysicalPadOptions(PhysicalPadsSnapshot physical)
+    {
+        var wanted = new List<(string Key, string Label)>();
+        foreach (var pad in physical.Pads) wanted.Add((pad.Key, pad.Name));
+        var chosen = Selected?.PhysicalPadChoice ?? "";
+        if (chosen.Length > 0 && wanted.All(w => w.Key != chosen))
+            wanted.Add((chosen, (Selected!.PhysicalPadName ?? "Manette enregistrée") + " (débranchée)"));
+
+        for (var i = PhysicalPadOptions.Count - 1; i >= 1; i--)
+        {
+            if (wanted.All(w => w.Key != PhysicalPadOptions[i].Value)) PhysicalPadOptions.RemoveAt(i);
+        }
+        var addedChosen = false;
+        foreach (var (key, label) in wanted)
+        {
+            var existing = PhysicalPadOptions.FirstOrDefault(o => o.Value == key);
+            if (existing is not null)
+            {
+                existing.Label = label;
+                continue;
+            }
+            PhysicalPadOptions.Add(new PadChoice(key, label));
+            addedChosen |= key == chosen;
+        }
+        if (addedChosen && Selected is { } vm)
+        {
+            _syncingPads = true;
+            vm.RefreshPhysicalPadChoice();
+            _syncingPads = false;
+        }
+    }
+
+    private const string AllPadsLabel = "Toutes les manettes (entrées combinées)";
+
+    /// <summary>Family used to draw the pad of the right panel.</summary>
+    public PadFamily PanelFamily { get => _panelFamily; private set => SetField(ref _panelFamily, value); }
+    private PadFamily _panelFamily;
+
+    public bool IsSuspended
+    {
+        get => _isSuspended;
+        private set
+        {
+            if (SetField(ref _isSuspended, value)) OnPropertyChanged(nameof(SuspendLabel));
+        }
+    }
+
+    public string SuspendLabel => (IsSuspended ? "Reprendre · " : "Suspendre · ") + HotkeyText;
+
+    public string HotkeyText => _settings.ToggleHotkey.ToString();
+
+    public bool IsSettingsOpen { get => _isSettingsOpen; set => SetField(ref _isSettingsOpen, value); }
+    public bool IsAdvancedOpen { get => _isAdvancedOpen; set => SetField(ref _isAdvancedOpen, value); }
+    public bool IsCapturingHotkey { get => _isCapturingHotkey; set => SetField(ref _isCapturingHotkey, value); }
+
+    public bool StartSuspended
+    {
+        get => _settings.StartSuspended;
+        set
+        {
+            if (_settings.StartSuspended == value) return;
+            _settings.StartSuspended = value;
+            SaveSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    // ---- background animation (UI thread only; never touches the remapping engine)
+    public bool AnimationEnabled
+    {
+        get => _settings.Animation.Enabled;
+        set
+        {
+            if (_settings.Animation.Enabled == value) return;
+            _settings.Animation.Enabled = value;
+            SaveSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public double AnimationSpeed
+    {
+        get => _settings.Animation.Speed;
+        set
+        {
+            value = Math.Round(Math.Clamp(value, 0.25, 2.0), 2);
+            if (_settings.Animation.Speed == value) return;
+            _settings.Animation.Speed = value;
+            QueueSettingsSave();
+            OnPropertyChanged();
+        }
+    }
+
+    public double AnimationBrightness
+    {
+        get => _settings.Animation.Brightness;
+        set
+        {
+            value = Math.Round(Math.Clamp(value, 0.2, 1.5), 2);
+            if (_settings.Animation.Brightness == value) return;
+            _settings.Animation.Brightness = value;
+            QueueSettingsSave();
+            OnPropertyChanged();
+        }
+    }
+
+    private void QueueSettingsSave()
+    {
+        _settingsDirty = true;
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    public string StatusMessage { get => _statusMessage; set => SetField(ref _statusMessage, value); }
+
+    // ---- right panel (virtual pad in keyboard mode, physical pad in pad mode)
+    public string PanelTitle => IsPadMode ? "Manette physique" : "Manette virtuelle";
+    public GamepadState PanelState { get => _panelState; private set => SetField(ref _panelState, value); }
+    public bool PanelConnected { get => _panelConnected; private set => SetField(ref _panelConnected, value); }
+    public string PanelStatus { get => _panelStatus; private set => SetField(ref _panelStatus, value); }
+    public string PanelDetail { get => _panelDetail; private set => SetField(ref _panelDetail, value); }
+    public bool DriverMissing { get => _driverMissing; private set => SetField(ref _driverMissing, value); }
+
+    public double LeftX => PanelState.LeftX / 32767.0;
+    public double LeftY => PanelState.LeftY / 32767.0;
+    public double RightX => PanelState.RightX / 32767.0;
+    public double RightY => PanelState.RightY / 32767.0;
+    public string LeftText => $"X : {LeftX.ToString("0.00", Fr)}     Y : {LeftY.ToString("0.00", Fr)}";
+    public string RightText => $"X : {RightX.ToString("0.00", Fr)}     Y : {RightY.ToString("0.00", Fr)}";
+
+    public bool DriverInstalled => DriverInfo.IsViGEmBusInstalled();
+    public string DataFolder => _store.RootDirectory;
+
+    public ICommand NewProfileCommand { get; }
+    public ICommand DuplicateProfileCommand { get; }
+    public ICommand DeleteProfileCommand { get; }
+    public ICommand ImportProfileCommand { get; }
+    public ICommand ExportProfileCommand { get; }
+    public ICommand ToggleSuspendCommand { get; }
+    public ICommand AddBindingCommand { get; }
+    public ICommand AddStickGroupCommand { get; }
+    public ICommand AddMouseStickCommand { get; }
+    public ICommand AddPadMouseCommand { get; }
+    public ICommand OpenSettingsCommand { get; }
+    public ICommand CloseSettingsCommand { get; }
+    public ICommand ToggleAdvancedCommand { get; }
+    public ICommand RetryPadCommand { get; }
+    public ICommand InstallDriverCommand { get; }
+    public ICommand OpenDataFolderCommand { get; }
+    public ICommand CaptureHotkeyCommand { get; }
+
+    // ------------------------------------------------------------------ live state
+
+    private void RefreshLive()
+    {
+        var physical = _host.Physical;
+        SyncPhysicalPadOptions(physical);
+        if (Selected is { } profile) profile.SourceFamily = physical.SelectedFamily;
+
+        if (IsPadMode)
+        {
+            PanelState = physical.Merged;
+            PanelFamily = physical.SelectedFamily;
+            PanelConnected = physical.SelectedConnected;
+            PanelStatus = PanelConnected ? "Connectée" : physical.SelectedKey is null ? "Aucune manette" : "Débranchée";
+            var detail = physical.SelectedKey is not null
+                ? physical.Selected is { } pad
+                    ? $"{pad.Name} ({pad.Source}). Les autres manettes sont ignorées par ce profil."
+                    : "La manette choisie pour ce profil n'est pas branchée."
+                : physical.ConnectedCount switch
+                {
+                    0 => "Branchez une manette : Xbox, PlayStation, Switch ou générique (USB ou Bluetooth).",
+                    1 => $"{physical.Pads[0].Name} ({physical.Pads[0].Source}). Le jeu voit aussi cette manette.",
+                    var n => $"{n} manettes connectées : leurs entrées sont combinées. Choisissez-en une ci-dessus si besoin.",
+                };
+            if (_host.SdlError is { } sdl) detail += " " + sdl;
+            PanelDetail = detail;
+            DriverMissing = false;
+        }
+        else
+        {
+            var status = _host.PadStatus;
+            PanelState = _host.VirtualOutput;
+            PanelFamily = PadControlInfo.FamilyOf(_host.VirtualPadType);
+            PanelConnected = status == VirtualPadStatus.Connected;
+            PanelStatus = status switch
+            {
+                VirtualPadStatus.Connected => IsSuspended ? "Suspendue" : "Connectée",
+                VirtualPadStatus.Connecting => "Connexion…",
+                VirtualPadStatus.DriverMissing => "Pilote manquant",
+                VirtualPadStatus.Error => "Erreur",
+                _ => "Inactive",
+            };
+            PanelDetail = status != VirtualPadStatus.Connected ? _host.PadMessage
+                : _host.VirtualPadType == VirtualPadType.DualShock4
+                    ? "Vue par les jeux comme une manette PlayStation 4 (HID), pas en XInput."
+                    : "";
+            DriverMissing = status == VirtualPadStatus.DriverMissing;
+        }
+        OnPropertyChanged(nameof(LeftX));
+        OnPropertyChanged(nameof(LeftY));
+        OnPropertyChanged(nameof(RightX));
+        OnPropertyChanged(nameof(RightY));
+        OnPropertyChanged(nameof(LeftText));
+        OnPropertyChanged(nameof(RightText));
+    }
+
+    // ------------------------------------------------------------------ table rows
+
+    private void RebuildRows(bool force)
+    {
+        var rows = BuildRows();
+        var layout = rows.SelectMany(r => r.LayoutKeys).ToList();
+        if (!force && layout.Count == _layout.Count && layout.Zip(_layout).All(p => Equals(p.First, p.Second))) return;
+        _layout = layout;
+        Rows.Clear();
+        foreach (var row in rows) Rows.Add(row);
+    }
+
+    private List<RowViewModel> BuildRows()
+    {
+        var rows = new List<RowViewModel>();
+        var vm = Selected;
+        if (vm is null) return rows;
+
+        if (IsPadMode)
+        {
+            if (vm.PadMouseEnabled) rows.Add(new PadMouseRow(vm));
+            foreach (var m in vm.Mappings.Where(m => m.Source.Type == BindingType.Pad))
+                rows.Add(new BindingRow(m, BindingOptions.KeyboardMouseOutputs(vm.TargetFamily), CaptureForRow, RemoveRow));
+            return rows;
+        }
+
+        var candidates = vm.Mappings.Where(m => m.Source.Type != BindingType.Pad).ToList();
+        var used = new HashSet<MappingViewModel>();
+        foreach (var side in new[] { StickSide.Left, StickSide.Right })
+        {
+            var slots = Enum.GetValues<StickDirection>().Select(dir => candidates.FirstOrDefault(m =>
+                !used.Contains(m) && m.Source.Type == BindingType.Key && m.Target.Type == BindingType.Pad &&
+                PadControlInfo.AsStickDirection(m.Target.Pad!.Value) == (side, dir))).ToList();
+            if (slots.All(s => s is null)) continue;
+            foreach (var s in slots.Where(s => s is not null)) used.Add(s!);
+            var slotVms = Enum.GetValues<StickDirection>()
+                .Select((dir, i) => new KeySlotViewModel(dir, slots[i], slot => CaptureForSlot(side, slot))).ToList();
+            rows.Add(new StickGroupRow(side, slotVms, RemoveGroup));
+        }
+
+        if (vm.MouseStickEnabled) rows.Add(new MouseMoveRow(vm));
+
+        foreach (var m in candidates.Where(m => !used.Contains(m)))
+            rows.Add(new BindingRow(m, BindingOptions.PadOutputs(vm.TargetFamily), CaptureForRow, RemoveRow));
+        return rows;
+    }
+
+    private void RemoveRow(BindingRow row) => Selected?.RemoveMappings(new[] { row.Mapping });
+
+    private void RemoveGroup(StickGroupRow row) =>
+        Selected?.RemoveMappings(row.Slots.Where(s => s.Mapping is not null).Select(s => s.Mapping!));
+
+    private void AddStickGroup()
+    {
+        if (Selected is not { } vm) return;
+        IsPadMode = false;
+        var hasLeft = Rows.OfType<StickGroupRow>().Any(r => r.Side == StickSide.Left);
+        var side = hasLeft ? StickSide.Right : StickSide.Left;
+        var keys = side == StickSide.Left
+            ? new[] { VirtualKey.Z, VirtualKey.Q, VirtualKey.S, VirtualKey.D }
+            : new[] { VirtualKey.Up, VirtualKey.Left, VirtualKey.Down, VirtualKey.Right };
+        foreach (var dir in Enum.GetValues<StickDirection>())
+            vm.AddMapping(new Mapping(Binding.OfKey(keys[(int)dir]), Binding.OfPad(PadControlInfo.StickControl(side, dir))));
+        StatusMessage = "Groupe directionnel ajouté : cliquez sur une touche pour la changer.";
+    }
+
+    /// <summary>"Ajouter une liaison": waits for the input first, then creates the row.</summary>
+    private void AddBinding()
+    {
+        if (Selected is not { } vm) return;
+        StartCapture("Appuyez sur la touche, le clic ou le bouton de manette à associer…", null, binding =>
+        {
+            var target = binding.Type == BindingType.Pad ? Binding.OfKey(VirtualKey.E) : Binding.OfPad(PadControl.A);
+            vm.AddMapping(new Mapping(binding, target));
+            IsPadMode = binding.Type == BindingType.Pad;
+            StatusMessage = $"Liaison ajoutée pour « {BindingOptions.Label(binding)} » : choisissez la sortie.";
+        });
+    }
+
+    private void CaptureForRow(BindingRow row)
+    {
+        row.Mapping.IsCapturing = true;
+        StartCapture("Appuyez sur la nouvelle entrée…", () => row.Mapping.IsCapturing = false, binding =>
+        {
+            row.Mapping.IsCapturing = false;
+            row.Mapping.Source = binding;
+        });
+    }
+
+    private void CaptureForSlot(StickSide side, KeySlotViewModel slot)
+    {
+        slot.IsCapturing = true;
+        StartCapture($"Appuyez sur la touche pour « {slot.DirectionName} »…", () => slot.IsCapturing = false, binding =>
+        {
+            slot.IsCapturing = false;
+            if (slot.Mapping is { } m) m.Source = binding;
+            else Selected?.AddMapping(new Mapping(binding, Binding.OfPad(PadControlInfo.StickControl(side, slot.Direction))));
+        });
+    }
+
+    // ------------------------------------------------------------------ capture
+
+    private void StartCapture(string prompt, Action? onCancel, Action<Binding> onCaptured)
+    {
+        CancelCapture();
+        _cancelCaptureUi = onCancel;
+        StatusMessage = prompt + " (10 s)";
+        _host.Engine.BeginCapture(binding => _dispatcher.BeginInvoke(() =>
+        {
+            EndCaptureTimer();
+            _cancelCaptureUi = null;
+            onCaptured(binding);
+            if (StatusMessage.EndsWith("(10 s)")) StatusMessage = "";
+        }));
+        _captureTimeout = new DispatcherTimer(TimeSpan.FromSeconds(10), DispatcherPriority.Normal, (_, _) =>
+        {
+            CancelCapture();
+            StatusMessage = "Détection annulée (délai dépassé).";
+        }, _dispatcher);
+        _captureTimeout.Start();
+    }
+
+    private void EndCaptureTimer()
+    {
+        _captureTimeout?.Stop();
+        _captureTimeout = null;
+    }
+
+    private void CancelCapture()
+    {
+        if (_captureTimeout is null) return;
+        _host.Engine.CancelCapture();
+        EndCaptureTimer();
+        _cancelCaptureUi?.Invoke();
+        _cancelCaptureUi = null;
+    }
+
+    // ------------------------------------------------------------------ profiles
+
+    private ProfileViewModel Wrap(Profile p)
+    {
+        var vm = new ProfileViewModel(p, OnProfileChanged);
+        vm.PropertyChanged += (s, e) =>
+        {
+            if (s != Selected || _syncingPads) return;
+            if (e.PropertyName is nameof(ProfileViewModel.VirtualPad) or nameof(ProfileViewModel.PhysicalPadChoice))
+            {
+                FlushSaves(); // apply the controller change right away
+                if (e.PropertyName == nameof(ProfileViewModel.PhysicalPadChoice))
+                    vm.PhysicalPadName = vm.PhysicalPadChoice.Length == 0 ? null
+                        : PhysicalPadOptions.FirstOrDefault(o => o.Value == vm.PhysicalPadChoice)?.Label;
+                OnPropertyChanged(nameof(OutputHeader));
+                RebuildRows(force: true);
+                RefreshLive();
+            }
+        };
+        return vm;
+    }
+
+    private void OnProfileChanged(ProfileViewModel vm)
+    {
+        _dirty.Add(vm);
+        _saveTimer.Stop();
+        _saveTimer.Start();
+        if (vm == Selected) RebuildRows(force: false);
+    }
+
+    /// <summary>Writes pending edits to disk and reloads the active profile into the engine.</summary>
+    public void FlushSaves()
+    {
+        _saveTimer.Stop();
+        foreach (var vm in _dirty.ToList())
+        {
+            try
+            {
+                var model = vm.ToModel();
+                _store.SaveProfile(model);
+                if (vm == Selected) _host.ApplyProfile(model);
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Échec de l'enregistrement de « {vm.Name} » : {ex.Message}";
+                App.Log(ex.ToString());
+            }
+        }
+        _dirty.Clear();
+        if (_settingsDirty) SaveSettings();
+    }
+
+    private void NewProfile()
+    {
+        var vm = Wrap(new Profile { Name = "Nouveau profil" });
+        Profiles.Add(vm);
+        _store.SaveProfile(vm.ToModel());
+        Selected = vm;
+        IsPadMode = false;
+    }
+
+    private void DuplicateProfile(ProfileViewModel? source)
+    {
+        if (source is null) return;
+        FlushSaves();
+        var copy = source.ToModel().Clone(newIdentity: true);
+        copy.Name = source.Name + " (copie)";
+        var vm = Wrap(copy);
+        Profiles.Add(vm);
+        _store.SaveProfile(copy);
+        Selected = vm;
+    }
+
+    private void DeleteProfile(ProfileViewModel? vm)
+    {
+        if (vm is null) return;
+        var answer = MessageBox.Show($"Supprimer le profil « {vm.Name} » ?", "PadForge",
+            MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+
+        _dirty.Remove(vm);
+        _store.DeleteProfile(vm.Id);
+        var index = Profiles.IndexOf(vm);
+        Profiles.Remove(vm);
+        if (vm == Selected) Selected = Profiles.Count == 0 ? null : Profiles[Math.Min(index, Profiles.Count - 1)];
+    }
+
+    private void ImportProfile()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Importer un profil PadForge",
+            Filter = "Profil PadForge (*.json)|*.json|Tous les fichiers|*.*",
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var profile = ProfileStore.Import(dialog.FileName);
+            var vm = Wrap(profile);
+            Profiles.Add(vm);
+            _store.SaveProfile(profile);
+            Selected = vm;
+            StatusMessage = $"Profil « {profile.Name} » importé.";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            MessageBox.Show("Import impossible :\n" + ex.Message, "PadForge", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ExportProfile()
+    {
+        if (Selected is not { } vm) return;
+        FlushSaves();
+        var dialog = new SaveFileDialog
+        {
+            Title = "Exporter le profil",
+            Filter = "Profil PadForge (*.json)|*.json",
+            FileName = MakeFileName(vm.Name) + ".json",
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            ProfileStore.Export(vm.ToModel(), dialog.FileName);
+            StatusMessage = $"Profil exporté vers {dialog.FileName}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show("Export impossible :\n" + ex.Message, "PadForge", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private static string MakeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var clean = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim();
+        return string.IsNullOrEmpty(clean) ? "profil" : clean;
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    /// <summary>Called by the window while <see cref="IsCapturingHotkey"/> is true.</summary>
+    public void SetHotkey(Hotkey hotkey)
+    {
+        _settings.ToggleHotkey = hotkey;
+        _host.Engine.SetHotkey(hotkey);
+        SaveSettings();
+        IsCapturingHotkey = false;
+        OnPropertyChanged(nameof(HotkeyText));
+        OnPropertyChanged(nameof(SuspendLabel));
+        StatusMessage = "Nouveau raccourci de suspension : " + hotkey;
+    }
+
+    private void SaveSettings()
+    {
+        _settingsDirty = false;
+        try
+        {
+            _store.SaveSettings(_settings);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = "Échec de l'enregistrement des paramètres : " + ex.Message;
+        }
+    }
+
+    private void InstallDriver()
+    {
+        var setup = DriverInfo.BundledSetupPath;
+        if (setup is null)
+        {
+            if (MessageBox.Show("L'installateur de ViGEmBus n'est pas inclus dans cette copie de PadForge.\n" +
+                                "Ouvrir la page officielle de téléchargement (GitHub) ?", "PadForge",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            {
+                Process.Start(new ProcessStartInfo(DriverInfo.OfficialReleaseUrl) { UseShellExecute = true });
+            }
+            return;
+        }
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(setup) { UseShellExecute = true, Verb = "runas" });
+            p?.WaitForExit();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            StatusMessage = "Installation annulée.";
+            return;
+        }
+        OnPropertyChanged(nameof(DriverInstalled));
+        _host.RetryVirtualPad();
+    }
+
+    private static void OpenFolder(string path)
+    {
+        Directory.CreateDirectory(path);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+    }
+
+    public void Dispose()
+    {
+        _refresh.Stop();
+        Updates.Dispose();
+        CancelCapture();
+        FlushSaves();
+    }
+}

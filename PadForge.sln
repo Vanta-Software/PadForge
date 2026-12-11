@@ -1,0 +1,59 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{2675354D-1D91-415A-BCF3-0B80C939D4DA}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PadForge.Core", "src\PadForge.Core\PadForge.Core.csproj", "{71202D5F-B626-425E-8085-E204DD4A56D6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PadForge.Windows", "src\PadForge.Windows\PadForge.Windows.csproj", "{C7F5A7F6-6D36-498E-B395-A2B78838DC1F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PadForge.App", "src\PadForge.App\PadForge.App.csproj", "{EF495FC6-FFAC-45A5-B301-A64978735BE4}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{BC090002-2D4A-4F35-8188-758C8575311B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PadForge.Core.Tests", "tests\PadForge.Core.Tests\PadForge.Core.Tests.csproj", "{B7F3010B-1CFE-41AF-97AD-EC2ABB8EF764}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{304E7103-0382-4279-9C18-F161A70D88B8}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PadForge.SelfTest", "tools\PadForge.SelfTest\PadForge.SelfTest.csproj", "{8C3A2B2B-E7D4-4D10-A078-ABE7F8D48581}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{71202D5F-B626-425E-8085-E204DD4A56D6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{71202D5F-B626-425E-8085-E204DD4A56D6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{71202D5F-B626-425E-8085-E204DD4A56D6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{71202D5F-B626-425E-8085-E204DD4A56D6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C7F5A7F6-6D36-498E-B395-A2B78838DC1F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C7F5A7F6-6D36-498E-B395-A2B78838DC1F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C7F5A7F6-6D36-498E-B395-A2B78838DC1F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C7F5A7F6-6D36-498E-B395-A2B78838DC1F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EF495FC6-FFAC-45A5-B301-A64978735BE4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EF495FC6-FFAC-45A5-B301-A64978735BE4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EF495FC6-FFAC-45A5-B301-A64978735BE4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EF495FC6-FFAC-45A5-B301-A64978735BE4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B7F3010B-1CFE-41AF-97AD-EC2ABB8EF764}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B7F3010B-1CFE-41AF-97AD-EC2ABB8EF764}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B7F3010B-1CFE-41AF-97AD-EC2ABB8EF764}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B7F3010B-1CFE-41AF-97AD-EC2ABB8EF764}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8C3A2B2B-E7D4-4D10-A078-ABE7F8D48581}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8C3A2B2B-E7D4-4D10-A078-ABE7F8D48581}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8C3A2B2B-E7D4-4D10-A078-ABE7F8D48581}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8C3A2B2B-E7D4-4D10-A078-ABE7F8D48581}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{71202D5F-B626-425E-8085-E204DD4A56D6} = {2675354D-1D91-415A-BCF3-0B80C939D4DA}
+		{C7F5A7F6-6D36-498E-B395-A2B78838DC1F} = {2675354D-1D91-415A-BCF3-0B80C939D4DA}
+		{EF495FC6-FFAC-45A5-B301-A64978735BE4} = {2675354D-1D91-415A-BCF3-0B80C939D4DA}
+		{B7F3010B-1CFE-41AF-97AD-EC2ABB8EF764} = {BC090002-2D4A-4F35-8188-758C8575311B}
+		{8C3A2B2B-E7D4-4D10-A078-ABE7F8D48581} = {304E7103-0382-4279-9C18-F161A70D88B8}
+	EndGlobalSection
+EndGlobal

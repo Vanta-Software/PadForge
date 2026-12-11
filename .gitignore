@@ -1,0 +1,25 @@
+# Only the source tree is versioned: everything else at the root (an installed copy of PadForge,
+# build caches, local tools) stays out of the repository.
+/*
+!/src/
+!/tests/
+!/tools/
+!/installer/
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+!/THIRD-PARTY-NOTICES.md
+!/build.ps1
+!/release.ps1
+!/Directory.Build.props
+!/PadForge.sln
+
+# third-party installer, downloaded and signature-checked by build.ps1
+/installer/redist/
+
+bin/
+obj/
+.vs/
+*.user
+TestResults/
