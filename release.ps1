@@ -29,17 +29,24 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Version invalide dans Directo
 if (-not $repo) { throw 'PadForgeUpdateRepository est vide dans Directory.Build.props.' }
 $tag = "v$version"
 
+# Windows PowerShell 5.1 turns a native tool's stderr into errors: run git / gh with errors not fatal, check exit codes.
+function Invoke-Tool {
+    $ErrorActionPreference = 'Continue'
+    $rest = @($args | Select-Object -Skip 1 | ForEach-Object { $_ })
+    & $args[0] @rest 2>&1 | ForEach-Object { "$_" }
+}
+
 $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
 if (-not $gh) { $gh = "$env:ProgramFiles\GitHub CLI\gh.exe" }
 if (-not (Test-Path $gh)) { throw 'GitHub CLI (gh) introuvable.' }
 
-& $gh release view $tag --repo $repo *> $null
+Invoke-Tool $gh release view $tag --repo $repo | Out-Null
 if ($LASTEXITCODE -eq 0) { throw "La version $tag existe déjà sur $repo. Augmentez <Version> dans Directory.Build.props." }
 
 $status = git -C $root status --porcelain
 if ($status) { throw "Des modifications ne sont pas enregistrées (git commit) : la version publiée doit correspondre au code du dépôt." }
 $branch = (git -C $root rev-parse --abbrev-ref HEAD).Trim()
-git -C $root push origin $branch
+Invoke-Tool git -C $root push origin $branch
 if ($LASTEXITCODE -ne 0) { throw 'git push a échoué.' }
 $commit = (git -C $root rev-parse HEAD).Trim()
 
@@ -57,7 +64,7 @@ $files = @(
 foreach ($f in $files) { if (-not (Test-Path $f)) { throw "Fichier manquant : $f" } }
 
 $notesArgs = if ($NotesFile) { @('--notes-file', $NotesFile) } elseif ($Notes) { @('--notes', $Notes) } else { @('--notes', "PadForge $version") }
-& $gh release create $tag @files --repo $repo --target $commit --title "PadForge $version" @notesArgs
+Invoke-Tool $gh release create $tag @files --repo $repo --target $commit --title "PadForge $version" @notesArgs
 if ($LASTEXITCODE -ne 0) { throw 'La création de la version GitHub a échoué.' }
 
 Write-Host "`nVersion publiée : https://github.com/$repo/releases/tag/$tag" -ForegroundColor Green
