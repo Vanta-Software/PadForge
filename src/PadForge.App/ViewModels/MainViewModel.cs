@@ -12,6 +12,9 @@ using PadForge.Windows;
 
 namespace PadForge.App.ViewModels;
 
+/// <summary>Tabs of the mappings table.</summary>
+public enum EditMode { Keyboard, Pad, PadToPad }
+
 /// <summary>
 /// Main screen. The profile selected in the list is the active one (the one the engine runs);
 /// "Suspendre" pauses it. The table shows either keyboard/mouse sources or pad sources.
@@ -32,7 +35,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private List<object?> _layout = new();
 
     private ProfileViewModel? _selected;
-    private bool _isPadMode;
+    private EditMode _mode;
     private bool _isSuspended;
     private bool _isSettingsOpen;
     private bool _isAdvancedOpen;
@@ -89,7 +92,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (Selected is not { } vm) return;
             vm.PadMouseEnabled = true;
-            IsPadMode = true;
+            Mode = EditMode.Pad;
             StatusMessage = "Le stick de la manette déplace maintenant la souris : réglez la vitesse ci-dessous.";
         }, () => Selected is { PadMouseEnabled: false });
         OpenSettingsCommand = new RelayCommand(() => IsSettingsOpen = true);
@@ -126,35 +129,53 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             SaveSettings();
             // open the tab that matches the profile's main use
             if (value is not null)
-                IsPadMode = !value.UsesVirtualPad && (value.PadMouseEnabled || value.Mappings.Any(m => m.Source.Type == BindingType.Pad));
+            {
+                var padSource = value.Mappings.Any(m => m.Source.Type == BindingType.Pad);
+                Mode = value.PadToPadEnabled || value.Mappings.Any(m => m.Source.Type == BindingType.Pad && m.Target.Type == BindingType.Pad)
+                    ? EditMode.PadToPad
+                    : !value.UsesVirtualPad && (value.PadMouseEnabled || padSource) ? EditMode.Pad : EditMode.Keyboard;
+            }
             OnPropertyChanged();
             OnPropertyChanged(nameof(OutputHeader));
             RebuildRows(force: true);
         }
     }
 
-    public bool IsPadMode
+    /// <summary>Tab of the mappings table.</summary>
+    public EditMode Mode
     {
-        get => _isPadMode;
+        get => _mode;
         set
         {
-            if (!SetField(ref _isPadMode, value)) return;
+            if (!SetField(ref _mode, value)) return;
             OnPropertyChanged(nameof(IsKeyboardMode));
+            OnPropertyChanged(nameof(IsPadMode));
+            OnPropertyChanged(nameof(IsPadToPadMode));
+            OnPropertyChanged(nameof(ReadsPhysicalPad));
+            OnPropertyChanged(nameof(EmulatesPad));
             OnPropertyChanged(nameof(PanelTitle));
             OnPropertyChanged(nameof(OutputHeader));
+            OnPropertyChanged(nameof(InputHeader));
             RebuildRows(force: true);
             RefreshLive();
         }
     }
 
-    public bool IsKeyboardMode
-    {
-        get => !_isPadMode;
-        set => IsPadMode = !value;
-    }
+    // radio buttons: only "checked" changes the mode (the unchecked one must not reset it)
+    public bool IsKeyboardMode { get => _mode == EditMode.Keyboard; set { if (value) Mode = EditMode.Keyboard; } }
+    public bool IsPadMode { get => _mode == EditMode.Pad; set { if (value) Mode = EditMode.Pad; } }
+    public bool IsPadToPadMode { get => _mode == EditMode.PadToPad; set { if (value) Mode = EditMode.PadToPad; } }
 
-    public string OutputHeader => IsPadMode ? "Sortie clavier et souris"
-        : Selected?.VirtualPad == VirtualPadType.DualShock4 ? "Sortie DualShock 4" : "Sortie XInput";
+    /// <summary>The right panel offers the physical controller choice.</summary>
+    public bool ReadsPhysicalPad => _mode != EditMode.Keyboard;
+
+    /// <summary>The right panel offers the virtual controller type.</summary>
+    public bool EmulatesPad => _mode != EditMode.Pad;
+
+    public string InputHeader => _mode == EditMode.PadToPad ? "Manette physique" : "Entrée";
+
+    public string OutputHeader => _mode == EditMode.Pad ? "Sortie clavier et souris"
+        : Selected?.VirtualPad == VirtualPadType.DualShock4 ? "Sortie DualShock 4" : "Sortie Xbox 360";
 
     // ---- controller choice (right panel)
     public IReadOnlyList<Choice> VirtualPadTypes => BindingOptions.VirtualPadTypes;
@@ -280,7 +301,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string StatusMessage { get => _statusMessage; set => SetField(ref _statusMessage, value); }
 
     // ---- right panel (virtual pad in keyboard mode, physical pad in pad mode)
-    public string PanelTitle => IsPadMode ? "Manette physique" : "Manette virtuelle";
+    public string PanelTitle => Mode == EditMode.Pad ? "Manette physique" : "Manette virtuelle";
     public GamepadState PanelState { get => _panelState; private set => SetField(ref _panelState, value); }
     public bool PanelConnected { get => _panelConnected; private set => SetField(ref _panelConnected, value); }
     public string PanelStatus { get => _panelStatus; private set => SetField(ref _panelStatus, value); }
@@ -357,10 +378,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 VirtualPadStatus.Error => "Erreur",
                 _ => "Inactive",
             };
-            PanelDetail = status != VirtualPadStatus.Connected ? _host.PadMessage
+            var detail = status != VirtualPadStatus.Connected ? _host.PadMessage
                 : _host.VirtualPadType == VirtualPadType.DualShock4
                     ? "Vue par les jeux comme une manette PlayStation 4 (HID), pas en XInput."
                     : "";
+            if (Mode == EditMode.PadToPad && Selected is { PadToPadEnabled: true })
+            {
+                var source = physical.SelectedKey is not null
+                    ? physical.Selected?.Name ?? "la manette choisie (débranchée)"
+                    : physical.ConnectedCount switch { 0 => "aucune manette branchée", 1 => physical.Pads[0].Name, var n => $"{n} manettes combinées" };
+                detail = ($"Recopie : {source}. Le jeu voit aussi la manette physique. " + detail).Trim();
+            }
+            PanelDetail = detail;
             DriverMissing = status == VirtualPadStatus.DriverMissing;
         }
         OnPropertyChanged(nameof(LeftX));
@@ -389,11 +418,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var vm = Selected;
         if (vm is null) return rows;
 
-        if (IsPadMode)
+        if (Mode == EditMode.Pad)
         {
             if (vm.PadMouseEnabled) rows.Add(new PadMouseRow(vm));
-            foreach (var m in vm.Mappings.Where(m => m.Source.Type == BindingType.Pad))
+            foreach (var m in vm.Mappings.Where(m => m.Source.Type == BindingType.Pad && m.Target.Type != BindingType.Pad))
                 rows.Add(new BindingRow(m, BindingOptions.KeyboardMouseOutputs(vm.TargetFamily), CaptureForRow, RemoveRow));
+            return rows;
+        }
+
+        if (Mode == EditMode.PadToPad)
+        {
+            rows.Add(new PassthroughRow(vm));
+            foreach (var m in vm.Mappings.Where(m => m.Source.Type == BindingType.Pad && m.Target.Type == BindingType.Pad))
+                rows.Add(new BindingRow(m, BindingOptions.PadOutputs(vm.TargetFamily), CaptureForRow, RemoveRow));
             return rows;
         }
 
@@ -426,7 +463,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void AddStickGroup()
     {
         if (Selected is not { } vm) return;
-        IsPadMode = false;
+        Mode = EditMode.Keyboard;
         var hasLeft = Rows.OfType<StickGroupRow>().Any(r => r.Side == StickSide.Left);
         var side = hasLeft ? StickSide.Right : StickSide.Left;
         var keys = side == StickSide.Left
@@ -443,9 +480,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (Selected is not { } vm) return;
         StartCapture("Appuyez sur la touche, le clic ou le bouton de manette à associer…", null, binding =>
         {
-            var target = binding.Type == BindingType.Pad ? Binding.OfKey(VirtualKey.E) : Binding.OfPad(PadControl.A);
+            Binding target;
+            if (binding.Type != BindingType.Pad)
+            {
+                target = Binding.OfPad(PadControl.A);
+                Mode = EditMode.Keyboard;
+            }
+            else if (Mode == EditMode.PadToPad)
+            {
+                target = binding; // same control: the user then picks the new one in the list
+            }
+            else
+            {
+                target = Binding.OfKey(VirtualKey.E);
+                Mode = EditMode.Pad;
+            }
             vm.AddMapping(new Mapping(binding, target));
-            IsPadMode = binding.Type == BindingType.Pad;
             StatusMessage = $"Liaison ajoutée pour « {BindingOptions.Label(binding)} » : choisissez la sortie.";
         });
     }
@@ -566,7 +616,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Profiles.Add(vm);
         _store.SaveProfile(vm.ToModel());
         Selected = vm;
-        IsPadMode = false;
+        Mode = EditMode.Keyboard;
     }
 
     private void DuplicateProfile(ProfileViewModel? source)

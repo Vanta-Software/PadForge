@@ -45,6 +45,18 @@ public sealed class PadMouseSettings
     public PadMouseSettings Clone() => (PadMouseSettings)MemberwiseClone();
 }
 
+/// <summary>Pad → pad: the physical controller is copied onto the virtual one.</summary>
+public sealed class PadToPadSettings
+{
+    /// <summary>
+    /// Copy every physical control that is not remapped (buttons, analog sticks and triggers) onto the
+    /// virtual pad. Remapped controls follow their mapping instead.
+    /// </summary>
+    public bool Enabled { get; set; }
+
+    public PadToPadSettings Clone() => (PadToPadSettings)MemberwiseClone();
+}
+
 /// <summary>
 /// Which physical inputs PadForge hides from other applications while the profile is active.
 /// Keyboard and mouse blocking uses low-level hooks; the physical pad cannot be hidden in V1.
@@ -78,6 +90,9 @@ public sealed class Profile
     /// <summary>Physical stick → mouse cursor.</summary>
     public PadMouseSettings PadMouse { get; set; } = new();
 
+    /// <summary>Physical pad → virtual pad passthrough.</summary>
+    public PadToPadSettings PadToPad { get; set; } = new();
+
     /// <summary>Kind of virtual controller emulated for keyboard / mouse → pad mappings.</summary>
     public VirtualPadType VirtualPad { get; set; } = VirtualPadType.Xbox360;
 
@@ -91,7 +106,7 @@ public sealed class Profile
     public string? PhysicalPadName { get; set; }
     /// <summary>True when the profile needs the virtual pad (any pad target or the mouse stick).</summary>
     public bool UsesVirtualPad =>
-        MouseStick.Enabled || Mappings.Any(m => m.Target.Type == BindingType.Pad);
+        MouseStick.Enabled || PadToPad.Enabled || Mappings.Any(m => m.Target.Type == BindingType.Pad);
 
     public Profile Clone(bool newIdentity = false) => new()
     {
@@ -103,6 +118,7 @@ public sealed class Profile
         MouseStick = MouseStick.Clone(),
         Blocking = Blocking.Clone(),
         PadMouse = PadMouse.Clone(),
+        PadToPad = PadToPad.Clone(),
         VirtualPad = VirtualPad,
         PhysicalPad = PhysicalPad,
         PhysicalPadName = PhysicalPadName,

@@ -52,6 +52,7 @@ public static class PadForgeJson
         profile.MouseStick ??= new MouseStickSettings();
         profile.Blocking ??= new BlockingSettings();
         profile.PadMouse ??= new PadMouseSettings();
+        profile.PadToPad ??= new PadToPadSettings();
         profile.PadMouse.Speed = Math.Clamp(profile.PadMouse.Speed, 100, 5000);
         profile.PadMouse.Deadzone = Math.Clamp(profile.PadMouse.Deadzone, 0, 0.6);
         profile.PadMouse.Curve = Math.Clamp(profile.PadMouse.Curve, 1, 3);

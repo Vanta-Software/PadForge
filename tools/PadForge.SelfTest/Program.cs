@@ -140,6 +140,25 @@ else
         var selfRead = host.Physical.Pads.Any(p => p.Key == XInputReader.KeyOf(s));
         Report("Manette virtuelle Xbox 360 non relue comme physique", !selfRead,
             selfRead ? "l'emplacement virtuel apparaît dans les manettes physiques" : "exclue de la lecture");
+
+        // pad → pad: the virtual pad must mirror the physical one (live state, sticks at rest included)
+        host.ApplyProfile(new Profile { Name = "selftest-pad2pad", PadToPad = new PadToPadSettings { Enabled = true } });
+        SelfInput.Pump(200);
+        if (host.Physical.ConnectedCount == 0)
+        {
+            Report("Manette → manette (recopie)", null, "aucune manette physique branchée : test sauté");
+        }
+        else
+        {
+            var phys = host.Physical.Merged;
+            var virt = SelfInput.ReadXInput(s);
+            static bool Near(int a, int b) => Math.Abs(a - b) <= 400; // the pad keeps moving slightly between the two reads
+            var same = virt is { } v && v.Buttons == phys.Buttons && v.LeftTrigger == phys.LeftTrigger && v.RightTrigger == phys.RightTrigger
+                       && Near(v.LeftX, phys.LeftX) && Near(v.LeftY, phys.LeftY) && Near(v.RightX, phys.RightX) && Near(v.RightY, phys.RightY);
+            Report("Manette → manette (recopie relue en XInput)", same,
+                $"physique : LX={phys.LeftX} LY={phys.LeftY} RX={phys.RightX} RY={phys.RightY} boutons={phys.Buttons} · " +
+                $"virtuelle : LX={virt?.LeftX} LY={virt?.LeftY} RX={virt?.RightX} RY={virt?.RightY} boutons={virt?.Buttons}");
+        }
     }
     else
     {

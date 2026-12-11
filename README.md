@@ -7,6 +7,8 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
   Chaque profil lit toutes les manettes ou une manette précise ;
 - **clavier et souris → manette virtuelle au choix** par profil : **Xbox 360** (XInput) ou **DualShock 4**
   (PlayStation 4), avec la souris sur un stick ;
+- **manette → manette** : la manette physique pilote la manette virtuelle (ex. DualSense vue comme une Xbox 360),
+  sticks et gâchettes en analogique, avec remappage bouton par bouton ;
 - interface « verre fumé » noir et blanc avec un fond de rubans lumineux animé (rendu GPU, réglable ou désactivable).
 - profils locaux en JSON, raccourci global de suspension, blocage optionnel des entrées remappées.
 
@@ -135,8 +137,8 @@ puis centre les sticks et les gâchettes avant de débrancher la manette virtuel
 - **Clavier et souris → manette** : sans blocage, le jeu reçoit les entrées physiques **et** la manette virtuelle.
   Les options de blocage du profil masquent les touches et clics remappés, ou figent le curseur, grâce aux hooks bas
   niveau : ces entrées n'atteignent alors plus aucune application, y compris en Raw Input.
-- **Manette → clavier** : la manette physique reste visible. La masquer demanderait un pilote de filtrage
-  (HidHide), non intégré à la V1.
+- **Manette → clavier** et **manette → manette** : la manette physique reste visible. Le jeu voit donc la manette
+  physique et la manette virtuelle. Pour la masquer, il faudrait un pilote de filtrage (HidHide), que la V1 n'intègre pas.
 - Pour un jeu lancé **en administrateur**, PadForge doit aussi être lancé en administrateur (isolation UIPI de Windows).
 - Certains anti-triches refusent les entrées injectées ou les manettes virtuelles.
 
@@ -147,6 +149,8 @@ puis centre les sticks et les gâchettes avant de débrancher la manette virtuel
    Dans le panneau de droite, choisir une manette précise, puis vérifier que les autres sont ignorées.
    « Ajouter une liaison » → « Stick de la manette → déplacement souris » : le stick choisi déplace le curseur
    (vitesse, zone morte, précision et inversion verticale réglables sous le tableau).
+   Onglet « Manette → Manette », case « Recopiées telles quelles » : dans un testeur XInput, la manette virtuelle reproduit
+   la manette physique, et un bouton remappé (ex. A → B) suit sa nouvelle sortie.
 3. Profil ZQSD ou WASD : dans un testeur XInput, les touches pilotent le stick gauche, la souris le
    stick droit, et le clic gauche la gâchette RT.
 4. Choisir « DualShock 4 » dans le panneau de droite : dans un testeur de manette HID (ou un jeu ou un émulateur
@@ -157,7 +161,6 @@ puis centre les sticks et les gâchettes avant de débrancher la manette virtuel
 
 ## Suite (après la V1)
 
-- Remappage de la manette physique vers une autre manette virtuelle (ex. DualSense → Xbox 360) avec masquage HidHide.
 - Gyroscope et pavé tactile des manettes PlayStation.
 - Courbes de réponse avancées : courbes par axe, zones mortes, accélération de la souris.
 - Activation automatique des profils selon l'application au premier plan.

@@ -38,6 +38,11 @@ public sealed class RemapEngine
     // physical stick → cursor
     private static readonly TimeSpan CursorInterval = TimeSpan.FromMilliseconds(4);
     private short _padLX, _padLY, _padRX, _padRY;
+
+    // physical pad → virtual pad passthrough
+    private GamepadState _physicalState;
+    private HashSet<PadControl> _remappedPadControls = new();
+    private bool _leftStickRemapped, _rightStickRemapped;
     private TimeSpan? _lastCursorTime;
     private double _cursorRemX, _cursorRemY;
 
@@ -86,6 +91,10 @@ public sealed class RemapEngine
             ReleaseAllLocked();
             _profile = profile?.Clone();
             _targetsBySource = BuildIndex(_profile);
+            _remappedPadControls = _targetsBySource.Keys.Where(b => b.Type == BindingType.Pad).Select(b => b.Pad!.Value).ToHashSet();
+            // a stick stops being copied as soon as one of its directions is remapped
+            _leftStickRemapped = Enum.GetValues<StickDirection>().Any(d => _remappedPadControls.Contains(PadControlInfo.StickControl(StickSide.Left, d)));
+            _rightStickRemapped = Enum.GetValues<StickDirection>().Any(d => _remappedPadControls.Contains(PadControlInfo.StickControl(StickSide.Right, d)));
             _mouseStick.Configure(_profile?.MouseStick ?? new MouseStickSettings());
         }
     }
@@ -247,6 +256,7 @@ public sealed class RemapEngine
         Action? after = null;
         lock (_gate)
         {
+            _physicalState = state;
             _padLX = state.LeftX; _padLY = state.LeftY;
             _padRX = state.RightX; _padRY = state.RightY;
             foreach (var control in AllPadControls)
@@ -437,6 +447,31 @@ public sealed class RemapEngine
 
         var (lx, ly) = DigitalStick(PadControl.LeftStickLeft, PadControl.LeftStickRight, PadControl.LeftStickDown, PadControl.LeftStickUp);
         var (rx, ry) = DigitalStick(PadControl.RightStickLeft, PadControl.RightStickRight, PadControl.RightStickDown, PadControl.RightStickUp);
+        byte lt = IsTargetHeld(PadControl.LeftTrigger) ? (byte)255 : (byte)0;
+        byte rt = IsTargetHeld(PadControl.RightTrigger) ? (byte)255 : (byte)0;
+
+        // pad → pad: copy every physical control that is not remapped (analog for sticks and triggers)
+        if (Running && _profile!.PadToPad.Enabled)
+        {
+            var p = _physicalState;
+            foreach (var control in AllPadControls)
+            {
+                if (PadControlInfo.ToButton(control) is { } b && (p.Buttons & b) != 0 && !_remappedPadControls.Contains(control))
+                    buttons |= b;
+            }
+            if (!_remappedPadControls.Contains(PadControl.LeftTrigger)) lt = Math.Max(lt, p.LeftTrigger);
+            if (!_remappedPadControls.Contains(PadControl.RightTrigger)) rt = Math.Max(rt, p.RightTrigger);
+            if (!StickRemapped(StickSide.Left))
+            {
+                lx += p.LeftX / 32767.0;
+                ly += p.LeftY / 32767.0;
+            }
+            if (!StickRemapped(StickSide.Right))
+            {
+                rx += p.RightX / 32767.0;
+                ry += p.RightY / 32767.0;
+            }
+        }
 
         if (_profile?.MouseStick.Stick == StickSide.Left)
         {
@@ -447,12 +482,10 @@ public sealed class RemapEngine
             rx += _mouseX; ry += _mouseY;
         }
 
-        _virtual = new GamepadState(
-            buttons,
-            IsTargetHeld(PadControl.LeftTrigger) ? (byte)255 : (byte)0,
-            IsTargetHeld(PadControl.RightTrigger) ? (byte)255 : (byte)0,
-            ToAxis(lx), ToAxis(ly), ToAxis(rx), ToAxis(ry));
+        _virtual = new GamepadState(buttons, lt, rt, ToAxis(lx), ToAxis(ly), ToAxis(rx), ToAxis(ry));
     }
+
+    private bool StickRemapped(StickSide side) => side == StickSide.Left ? _leftStickRemapped : _rightStickRemapped;
 
     private (double X, double Y) DigitalStick(PadControl left, PadControl right, PadControl down, PadControl up)
     {

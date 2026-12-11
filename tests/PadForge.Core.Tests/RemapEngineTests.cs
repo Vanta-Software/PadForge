@@ -104,6 +104,57 @@ public class RemapEngineTests
         Assert.False(back.UsesVirtualPad);
     }
 
+    private static Profile PadToPad(params Mapping[] mappings)
+    {
+        var p = new Profile { PadToPad = new PadToPadSettings { Enabled = true } };
+        p.Mappings.AddRange(mappings);
+        return p;
+    }
+
+    [Fact]
+    public void PadToPadCopiesButtonsSticksAndTriggersAnalog()
+    {
+        var (engine, _) = Create(PadToPad());
+        engine.OnPhysicalPad(new GamepadState(PadButtons.A | PadButtons.DPadLeft, 40, 200, 12000, -8000, -32768, 32767));
+        var v = engine.Tick(T0);
+        Assert.Equal(PadButtons.A | PadButtons.DPadLeft, v.Buttons);
+        Assert.Equal((40, 200), (v.LeftTrigger, v.RightTrigger));
+        Assert.Equal((12000, -8000), (v.LeftX, v.LeftY));
+        Assert.Equal((-32767, 32767), (v.RightX, v.RightY));
+        Assert.True(PadToPad().UsesVirtualPad);
+    }
+
+    [Fact]
+    public void PadToPadRemappedControlsFollowTheirMappingOnly()
+    {
+        var (engine, output) = Create(PadToPad(
+            new Mapping(Binding.OfPad(PadControl.A), Binding.OfPad(PadControl.B)),
+            new Mapping(Binding.OfPad(PadControl.LeftStickUp), Binding.OfPad(PadControl.DPadUp)),
+            new Mapping(Binding.OfPad(PadControl.X), Binding.OfKey(VirtualKey.E))));
+
+        engine.OnPhysicalPad(new GamepadState(PadButtons.A | PadButtons.X | PadButtons.Y, 0, 0, 5000, 30000, 0, 0));
+        var v = engine.Tick(T0);
+        Assert.Equal(PadButtons.B | PadButtons.Y | PadButtons.DPadUp, v.Buttons); // A → B, X → key only, Y copied
+        Assert.Equal((0, 0), (v.LeftX, v.LeftY)); // left stick has a remapped direction: no longer copied
+        Assert.Equal(new[] { "+E" }, output.Events);
+
+        engine.OnPhysicalPad(GamepadState.Neutral);
+        Assert.True(engine.Tick(T0).IsNeutral);
+    }
+
+    [Fact]
+    public void PadToPadStopsWhenSuspendedOrDisabled()
+    {
+        var (engine, _) = Create(PadToPad());
+        engine.OnPhysicalPad(new GamepadState(PadButtons.A, 255, 0, 32767, 0, 0, 0));
+        engine.SetSuspended(true);
+        Assert.True(engine.Tick(T0).IsNeutral);
+
+        var (plain, _) = Create(new Profile());
+        plain.OnPhysicalPad(new GamepadState(PadButtons.A, 255, 0, 32767, 0, 0, 0));
+        Assert.True(plain.Tick(T0).IsNeutral);
+    }
+
     [Fact]
     public void PadTriggerPastThresholdClicksMouse()
     {

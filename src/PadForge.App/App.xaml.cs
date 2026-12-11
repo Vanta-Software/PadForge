@@ -19,7 +19,12 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        _singleInstance = new Mutex(true, @"Local\PadForge.SingleInstance", out var isFirst);
+        // one instance per data folder (a test copy with PADFORGE_DATA_DIR may run beside the normal one)
+        var instanceName = @"Local\PadForge.SingleInstance";
+        if (Environment.GetEnvironmentVariable("PADFORGE_DATA_DIR") is { Length: > 0 })
+            instanceName += "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(ProfileStore.DefaultRoot.ToUpperInvariant())))[..16];
+        _singleInstance = new Mutex(true, instanceName, out var isFirst);
         if (!isFirst)
         {
             MessageBox.Show("PadForge est déjà ouvert.", "PadForge", MessageBoxButton.OK, MessageBoxImage.Information);

@@ -97,6 +97,20 @@ public sealed class PadMouseRow : RowViewModel
     public override IEnumerable<object?> LayoutKeys => new object?[] { "padmouse" };
 }
 
+/// <summary>"Commandes non remappées → recopiées" (pad → pad), always shown first in that mode.</summary>
+public sealed class PassthroughRow : RowViewModel
+{
+    public PassthroughRow(ProfileViewModel profile)
+    {
+        Profile = profile;
+        RemoveCommand = new RelayCommand(() => profile.PadToPadEnabled = false);
+    }
+
+    public ProfileViewModel Profile { get; }
+
+    public override IEnumerable<object?> LayoutKeys => new object?[] { "passthrough" };
+}
+
 /// <summary>A single source → target mapping.</summary>
 public sealed class BindingRow : RowViewModel
 {

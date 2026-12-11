@@ -193,7 +193,10 @@ public sealed class ProfileViewModel : ObservableObject
     }
 
     /// <summary>Drives the list icon: gamepad for profiles that emulate a pad, screen otherwise.</summary>
-    public bool UsesVirtualPad => MouseStickEnabled || Mappings.Any(m => m.Target.Type == BindingType.Pad);
+    public bool UsesVirtualPad => MouseStickEnabled || PadToPadEnabled || Mappings.Any(m => m.Target.Type == BindingType.Pad);
+
+    /// <summary>Physical pad copied onto the virtual pad (pad → pad).</summary>
+    public bool PadToPadEnabled { get => _profile.PadToPad.Enabled; set => SetSetting(_profile.PadToPad.Enabled, value, v => _profile.PadToPad.Enabled = v); }
 
     public ObservableCollection<MappingViewModel> Mappings { get; }
 
