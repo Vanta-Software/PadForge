@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <!-- Single source of the version: build.ps1, release.ps1 and the installer read it from here. -->
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Company>PadForge contributors</Company>
     <Product>PadForge</Product>
     <Copyright>Copyright (c) 2026 PadForge contributors - MIT License</Copyright>
