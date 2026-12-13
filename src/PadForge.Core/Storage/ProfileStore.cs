@@ -129,6 +129,8 @@ public sealed class ProfileStore
                 s.Animation.Speed = Math.Clamp(s.Animation.Speed, 0.25, 2.0);
                 s.Animation.Brightness = Math.Clamp(s.Animation.Brightness, 0.2, 1.5);
                 s.Updates ??= new UpdateSettings();
+                s.GameMode ??= new GameModeSettings();
+                s.GameMode.Normalize();
                 s.ToggleHotkey ??= new Hotkey(VirtualKey.F8);
                 return s;
             }

@@ -148,6 +148,34 @@ public partial class MainWindow : Window
 
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 
+    /// <summary>Raised when closing the window only hid it.</summary>
+    public event Action? HiddenToTray;
+
+    /// <summary>
+    /// With "stay in the background", closing only hides the window. Quitting from the notification
+    /// area, an update or the end of the Windows session really close it.
+    /// </summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (ViewModel is not { GameMode.KeepRunning: true } vm || App.IsExiting) return;
+        e.Cancel = true;
+        vm.FlushSaves();
+        Hide();
+        vm.SetWindowVisible(false);
+        HiddenToTray?.Invoke();
+    }
+
+    public void ShowFromTray()
+    {
+        ViewModel?.SetWindowVisible(true);
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void OnProgramListOpened(object sender, EventArgs e) => ViewModel?.GameMode.RefreshPrograms();
+
     /// <summary>A borderless window overflows the screen by the resize border when maximized.</summary>
     private void OnStateChanged(object? sender, EventArgs e) =>
         Root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);

@@ -12,6 +12,9 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private RemapHost? _host;
     private MainViewModel? _viewModel;
+    private TrayIcon? _tray;
+    private EventWaitHandle? _showRequest;
+    private RegisteredWaitHandle? _showWait;
 
     public static string LogPath => Path.Combine(ProfileStore.DefaultRoot, "padforge.log");
 
@@ -20,14 +23,16 @@ public partial class App : Application
         base.OnStartup(e);
 
         // one instance per data folder (a test copy with PADFORGE_DATA_DIR may run beside the normal one)
-        var instanceName = @"Local\PadForge.SingleInstance";
+        var instanceSuffix = "";
         if (Environment.GetEnvironmentVariable("PADFORGE_DATA_DIR") is { Length: > 0 })
-            instanceName += "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            instanceSuffix = "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                 System.Text.Encoding.UTF8.GetBytes(ProfileStore.DefaultRoot.ToUpperInvariant())))[..16];
-        _singleInstance = new Mutex(true, instanceName, out var isFirst);
+        var startInBackground = e.Args.Contains(StartupRegistration.BackgroundArgument);
+        var showRequestName = @"Local\PadForge.Show" + instanceSuffix;
+        _singleInstance = new Mutex(true, @"Local\PadForge.SingleInstance" + instanceSuffix, out var isFirst);
         if (!isFirst)
         {
-            MessageBox.Show("PadForge est déjà ouvert.", "PadForge", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (!startInBackground) ShowRunningInstance(showRequestName);
             Shutdown();
             return;
         }
@@ -55,7 +60,7 @@ public partial class App : Application
             return;
         }
 
-        _host = new RemapHost();
+        _host = new RemapHost(hidingJournalPath: Path.Combine(store.RootDirectory, "hidden-pads.json"));
         try
         {
             _host.Start();
@@ -69,10 +74,76 @@ public partial class App : Application
             return;
         }
 
-        _viewModel = new MainViewModel(store, _host, Dispatcher);
+        var startup = new StartupRegistration("PadForge" + instanceSuffix, Environment.ProcessPath!);
+        _viewModel = new MainViewModel(store, _host, startup, Dispatcher);
         var window = new MainWindow { DataContext = _viewModel };
         MainWindow = window;
-        window.Show();
+
+        _tray = new TrayIcon(window.ShowFromTray, () => _viewModel.ToggleSuspendCommand.Execute(null), Quit);
+        window.HiddenToTray += OnHiddenToTray;
+        _viewModel.PropertyChanged += (_, _) => UpdateTray();
+        _viewModel.GameMode.PropertyChanged += (_, _) => UpdateTray();
+        UpdateTray();
+
+        _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, showRequestName);
+        _showWait = ThreadPool.RegisterWaitForSingleObject(_showRequest,
+            (_, _) => Dispatcher.BeginInvoke(window.ShowFromTray), null, Timeout.Infinite, executeOnlyOnce: false);
+
+        // started by Windows: stay in the notification area (unless that option was turned off since)
+        if (startInBackground && _viewModel.GameMode.KeepRunning) _viewModel.SetWindowVisible(false);
+        else window.Show();
+    }
+
+    /// <summary>True once the application is really closing (not just hiding its window).</summary>
+    public static bool IsExiting { get; private set; }
+
+    public void Quit()
+    {
+        IsExiting = true;
+        Shutdown();
+    }
+
+    /// <summary>Windows is closing the session, or an installer asks PadForge to close.</summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        IsExiting = true;
+        base.OnSessionEnding(e);
+    }
+
+    private string _trayText = "";
+    private bool _trayHintShown;
+
+    private void UpdateTray()
+    {
+        if (_tray is null || _viewModel is null) return;
+        if (_tray.Visible != _viewModel.GameMode.KeepRunning) _tray.Visible = _viewModel.GameMode.KeepRunning;
+        var text = "PadForge · " + (_viewModel.IsSuspended ? "suspendu"
+            : _viewModel.GameMode.ActiveGame?.Name ?? _viewModel.Selected?.Name ?? "aucun profil");
+        if (text == _trayText) return; // raised often: only touch the icon on a real change
+        _trayText = text;
+        _tray.Update(text, _viewModel.IsSuspended ? "Reprendre" : "Suspendre");
+    }
+
+    private void OnHiddenToTray()
+    {
+        if (_trayHintShown) return;
+        _trayHintShown = true;
+        _tray?.ShowMessage("PadForge reste actif", "Il attend vos jeux en arrière-plan. Cliquez sur l'icône pour l'ouvrir, clic droit pour quitter.");
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
+
+    /// <summary>Asks the copy already running to show its window.</summary>
+    private static void ShowRunningInstance(string eventName)
+    {
+        if (EventWaitHandle.TryOpenExisting(eventName, out var request))
+        {
+            AllowSetForegroundWindow(-1); // any process: the running copy may come to the front
+            using (request) request.Set();
+            return;
+        }
+        MessageBox.Show("PadForge est déjà ouvert.", "PadForge", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void OnDispatcherException(object sender, DispatcherUnhandledExceptionEventArgs e)
@@ -85,6 +156,9 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _showWait?.Unregister(null);
+        _showRequest?.Dispose();
+        _tray?.Dispose();
         _viewModel?.Dispose();
         SafeShutdownHost();
         _singleInstance?.Dispose();

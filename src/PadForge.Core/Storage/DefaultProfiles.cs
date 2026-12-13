@@ -42,6 +42,15 @@ public static class DefaultProfiles
         },
     };
 
+    /// <summary>Profile created with the first game of the "Jeux" mode: the pad is copied onto a virtual Xbox 360 pad.</summary>
+    public static Profile PadToXbox() => new()
+    {
+        Name = "Jeux (manette Xbox)",
+        Description = "Le jeu voit une manette Xbox 360, pilotée par votre manette.",
+        PadToPad = new PadToPadSettings { Enabled = true },
+        VirtualPad = VirtualPadType.Xbox360,
+    };
+
     private static Profile KeyboardMouseToPad(string name, Guid id,
         VirtualKey up, VirtualKey left, VirtualKey down, VirtualKey right,
         VirtualKey leftBumper, VirtualKey rightBumper, string description) => new()

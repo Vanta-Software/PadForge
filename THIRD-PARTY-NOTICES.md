@@ -42,6 +42,27 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## HidHide 1.5.230 (optional filter driver that hides controllers)
+
+- Source: https://github.com/nefarius/HidHide (release v1.5.230.0, file `HidHide_1.5.230_x64.exe`)
+- Authenticode signer: Nefarius Software Solutions e.U. (DigiCert)
+- SHA-256 of the bundled installer: `F4BBBCB82E6258641B887C74BC81C4C5F66E4AA811808DFC304347687B7605F6`
+- Shipped next to PadForge but never installed automatically.
+- License: MIT
+
+```
+MIT License
+
+Copyright (c) 2020 Eric Korff de Gidts
+Copyright (c) 2021-2023 Benjamin Höglinger-Stelzer
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ## Nefarius.ViGEm.Client 1.21.256 (.NET client library, NuGet)
 
 - Source: https://github.com/ViGEm/ViGEm.NET

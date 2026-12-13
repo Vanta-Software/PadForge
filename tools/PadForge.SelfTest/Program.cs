@@ -35,6 +35,21 @@ if (args.Contains("--update"))
 
 Console.WriteLine("PadForge — autotest des adaptateurs Windows\n");
 
+// 0. "Jeux" mode: process detection; HidHide: read-only check -----------------------------
+var self = Path.GetFileName(Environment.ProcessPath!);
+var watch = System.Diagnostics.Stopwatch.StartNew();
+var names = RunningPrograms.ExecutableNames();
+Report("Détection des jeux (processus)", names.Contains(self.ToUpperInvariant()), $"{names.Count} programmes lus en {watch.ElapsedMilliseconds} ms, dont {self}");
+try
+{
+    using var hidHide = HidHideDevice.Open();
+    Report("Pilote HidHide (facultatif)", true, $"actif : {hidHide.Active} · {hidHide.HiddenDevices.Count} périphérique(s) masqué(s)");
+}
+catch (PadForge.Core.Hiding.PadHidingException ex)
+{
+    Report("Pilote HidHide (facultatif)", null, ex.Message);
+}
+
 // 1. Physical controllers (XInput + SDL) -------------------------------------------------
 using var host = new RemapHost();
 host.Start();
@@ -42,7 +57,7 @@ SelfInput.Pump(1300); // SDL scans devices every 500 ms
 var pads = host.Physical.Pads;
 Report("Lecture des manettes physiques", host.SdlError is null,
     (host.SdlError is null ? "XInput + SDL actifs" : "SDL indisponible : " + host.SdlError) + " · " +
-    (pads.Count == 0 ? "aucune manette branchée" : string.Join(" ; ", pads.Select(p => $"{p.Name} [{p.Source}, {p.Family}, {p.Key}]"))));
+    (pads.Count == 0 ? "aucune manette branchée" : string.Join(" ; ", pads.Select(p => $"{p.Name} [{p.Source}, {p.Family}, {p.Key}, masquable : {p.InstancePath ?? "non"}]"))));
 var physicalBefore = pads.Select(p => p.Key).OrderBy(k => k).ToArray();
 Report("Hooks clavier/souris + Raw Input", true, "installés");
 

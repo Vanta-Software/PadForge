@@ -10,6 +10,7 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
 - **manette → manette** : la manette physique pilote la manette virtuelle (ex. DualSense vue comme une Xbox 360),
   sticks et gâchettes en analogique, avec remappage bouton par bouton ;
 - interface « verre fumé » noir et blanc avec un fond de rubans lumineux animé (rendu GPU, réglable ou désactivable).
+- **mode « Jeux »** : un profil s'active tout seul quand un jeu se lance (ex. GTA V avec une manette PS5) ;
 - profils locaux en JSON, raccourci global de suspension, blocage optionnel des entrées remappées.
 
 Licence MIT. Pas de compte, pas de publicité, pas d'abonnement, aucune fonction payante.
@@ -27,6 +28,34 @@ Licence MIT. Pas de compte, pas de publicité, pas d'abonnement, aucune fonction
 
 Aucune alternative gratuite, signée et encore maintenue n'offre aujourd'hui une manette XInput virtuelle.
 L'architecture isole donc le pilote derrière l'interface `IVirtualPad`, pour pouvoir le remplacer sans toucher au moteur.
+
+## Mode « Jeux »
+
+Certains jeux, comme GTA V Legacy (`GTA5.exe`), attendent une manette Xbox. Le bouton « Jeux » de la barre de titre sert à les déclarer :
+
+1. Choisissez un programme ouvert, un fichier `.exe`, ou « Ajouter GTA V ». PadForge lui associe un profil manette → Xbox 360.
+2. Quand le jeu se lance, son profil s'active, et une éventuelle suspension est levée. Quand il se ferme, le profil
+   précédent revient, sauf si vous en avez choisi un autre entre-temps.
+
+L'ajout du premier jeu active deux options, modifiables dans le même panneau : le démarrage avec Windows (valeur
+`PadForge` de la clé `Run` de l'utilisateur, sans droits administrateur) et le maintien en arrière-plan (icône près de
+l'horloge) quand on ferme la fenêtre. La détection lit seulement le nom des programmes en cours : PadForge n'ouvre
+pas le jeu et n'y injecte rien.
+
+### Masquer la vraie manette (facultatif)
+
+| | |
+|---|---|
+| Composant | **HidHide 1.5.230** (Nefarius Software Solutions e.U.) |
+| Licence | MIT |
+| Signature | Installateur Authenticode valide (DigiCert) ; empreinte SHA-256 vérifiée par `build.ps1` |
+| Installation | Jamais automatique : bouton « Installer HidHide… » du panneau « Jeux ». Droits administrateur et **redémarrage** requis |
+
+Avec l'option « Masquer la vraie manette » d'un profil, les autres programmes ne peuvent plus ouvrir la manette lue par
+ce profil. Elle redevient visible à la suspension, au changement de profil, à la fermeture, ou au démarrage suivant de
+PadForge après un plantage (`hidden-pads.json` garde la trace de ce qui est masqué). Les réglages faits dans HidHide par
+l'utilisateur sont conservés. Limites : sans effet sur les manettes Xbox / XInput ; un programme qui avait déjà ouvert la
+manette la garde jusqu'à ce qu'on la débranche.
 
 ## Lecture des manettes physiques
 
@@ -109,7 +138,8 @@ Pour lancer seulement les tests : `dotnet test`.
 ```
 src/PadForge.Core      (net8.0, sans dépendance Windows)
   Model/               profils, liaisons, état de manette
-  Engine/              RemapEngine (logique pure, testée), MouseStickProcessor
+  Engine/              RemapEngine (logique pure, testée), MouseStickProcessor, GameModeTracker
+  Hiding/              PadHider : masque puis restaure, avec journal de reprise
   Storage/             JSON, profils par défaut
 src/PadForge.Windows   adaptateurs de périphériques
   InputHookThread      hooks bas niveau clavier/souris + Raw Input (mouvement souris)
@@ -118,6 +148,8 @@ src/PadForge.Windows   adaptateurs de périphériques
   DeviceTree           reconnaissance des manettes virtuelles ViGEmBus
   SendInputInjector    émission clavier/souris (codes de balayage)
   ViGEmVirtualPad      manette virtuelle Xbox 360 ou DualShock 4
+  RunningPrograms      programmes en cours (mode « Jeux »)
+  HidHideDevice        commandes du pilote HidHide ; PadHidingService les applique hors de la boucle
   RemapHost            boucle ~1 kHz, cycle de vie, retour au neutre
 src/PadForge.App       interface WPF (MVVM)
 tests/PadForge.Core.Tests   tests xUnit du moteur et du stockage
@@ -138,7 +170,7 @@ puis centre les sticks et les gâchettes avant de débrancher la manette virtuel
   Les options de blocage du profil masquent les touches et clics remappés, ou figent le curseur, grâce aux hooks bas
   niveau : ces entrées n'atteignent alors plus aucune application, y compris en Raw Input.
 - **Manette → clavier** et **manette → manette** : la manette physique reste visible. Le jeu voit donc la manette
-  physique et la manette virtuelle. Pour la masquer, il faudrait un pilote de filtrage (HidHide), que la V1 n'intègre pas.
+  physique et la manette virtuelle, sauf avec l'option « Masquer la vraie manette » (pilote facultatif HidHide).
 - Pour un jeu lancé **en administrateur**, PadForge doit aussi être lancé en administrateur (isolation UIPI de Windows).
 - Certains anti-triches refusent les entrées injectées ou les manettes virtuelles.
 
@@ -157,13 +189,13 @@ puis centre les sticks et les gâchettes avant de débrancher la manette virtuel
    PlayStation), le clic gauche pilote R2.
 5. Relâcher les touches, arrêter la souris, puis appuyer sur F8 (modifiable dans Réglages) : la manette virtuelle revient au neutre.
 6. Fermer et relancer PadForge : les profils et le profil actif sont conservés.
-7. Si « Intégrité de la mémoire » (HVCI) est active : vérifier que ViGEmBus se charge (statut « connectée » dans le tableau de bord).
+7. Panneau « Jeux » : ajouter un jeu, fermer la fenêtre, lancer le jeu. Une manette Xbox 360 apparaît, puis disparaît avec le jeu.
+8. Si « Intégrité de la mémoire » (HVCI) est active : vérifier que ViGEmBus se charge (statut « connectée » dans le tableau de bord).
 
 ## Suite (après la V1)
 
 - Gyroscope et pavé tactile des manettes PlayStation.
 - Courbes de réponse avancées : courbes par axe, zones mortes, accélération de la souris.
-- Activation automatique des profils selon l'application au premier plan.
 - Couches de commandes : touches « Shift » de couche, appui long, double appui, macros.
-- Masquage de la manette physique via HidHide (optionnel), retour des vibrations vers la manette physique.
+- Retour des vibrations vers la manette physique.
 - Signature de code des binaires, pour Smart App Control et SmartScreen.

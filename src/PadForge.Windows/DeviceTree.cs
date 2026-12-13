@@ -23,6 +23,18 @@ internal static class DeviceTree
     private static extern int CM_Get_DevNode_Registry_PropertyW(uint devInst, uint property, out uint regType,
         byte[]? buffer, ref uint length, uint flags);
 
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    private static extern int CM_Get_Device_IDW(uint devInst, StringBuilder buffer, int length, uint flags);
+
+    /// <summary>Device instance path of an interface path as Windows spells it, or null when it is not a Plug and Play device.</summary>
+    public static string? CanonicalInstanceId(string? interfacePath)
+    {
+        if (ToInstanceId(interfacePath) is not { } id) return null;
+        if (CM_Locate_DevNodeW(out var node, id, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS) return null;
+        var buffer = new StringBuilder(256); // MAX_DEVICE_ID_LEN = 200
+        return CM_Get_Device_IDW(node, buffer, buffer.Capacity, 0) == CR_SUCCESS ? buffer.ToString() : null;
+    }
+
     /// <summary>
     /// True when the device behind an interface path (e.g. <c>\\?\HID#VID_054C&amp;PID_05C4#…#{guid}</c>)
     /// hangs below the ViGEmBus driver.

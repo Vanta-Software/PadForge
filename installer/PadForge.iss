@@ -34,6 +34,8 @@ PrivilegesRequired=admin
 UninstallDisplayIcon={app}\{#AppExe}
 SetupIconFile=..\src\PadForge.App\Assets\padforge.ico
 CloseApplications=yes
+; The only per-user entry is the "start with Windows" value, removed at uninstall (see [Registry]).
+UsedUserAreasWarning=no
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
@@ -48,6 +50,10 @@ Source: "..\artifacts\publish\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 Source: "redist\{#ViGEmSetup}"; DestDir: "{app}\redist"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+
+[Registry]
+; "Start with Windows" is written by PadForge itself, when the user turns it on.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "PadForge"; Flags: dontcreatekey uninsdeletevalue
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -67,5 +73,6 @@ begin
   Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\ViGEmBus');
 end;
 
-// Note: uninstalling PadForge leaves the ViGEmBus driver installed on purpose (other tools may use it).
-// Remove it from "Settings > Apps" ("ViGEm Bus Driver") if no longer needed.
+// Note: uninstalling PadForge leaves the ViGEmBus and HidHide drivers installed on purpose (other tools may
+// use them). Remove them from "Settings > Apps" ("ViGEm Bus Driver", "HidHide") if no longer needed.
+// HidHide is never installed by this setup: the user starts its installer from PadForge ("Jeux" panel).

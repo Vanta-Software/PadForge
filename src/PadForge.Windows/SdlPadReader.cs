@@ -75,7 +75,7 @@ public sealed class SdlPadReader : IDisposable
                 continue;
             }
             var state = d.IsGamepad ? ReadGamepad(d.Handle) : ReadJoystick(d);
-            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state));
+            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state, d.InstancePath));
         }
         if (gone is not null)
         {
@@ -144,7 +144,10 @@ public sealed class SdlPadReader : IDisposable
         var rank = 0;
         while (_devices.Values.Any(d => d.Key == prefix + rank)) rank++;
 
-        var device = new Device(handle, isGamepad, prefix + rank, isGamepad ? name : name + " (générique)", family);
+        var device = new Device(handle, isGamepad, prefix + rank, isGamepad ? name : name + " (générique)", family)
+        {
+            InstancePath = DeviceTree.CanonicalInstanceId(path),
+        };
         if (!isGamepad)
         {
             device.Axes = SdlNative.SDL_GetNumJoystickAxes(handle);
@@ -260,6 +263,7 @@ public sealed class SdlPadReader : IDisposable
         public string Key { get; }
         public string Name { get; }
         public PadFamily Family { get; }
+        public string? InstancePath { get; init; }
         public bool Excluded { get; private init; }
         public int Axes { get; set; }
         public int Buttons { get; set; }

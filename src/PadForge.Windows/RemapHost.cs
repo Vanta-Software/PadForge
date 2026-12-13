@@ -41,6 +41,12 @@ public sealed class RemapHost : IDisposable
     private volatile bool _wantPad;
     private volatile bool _replacePad;
 
+    private readonly PadHidingService _hiding;
+    private readonly HashSet<string> _hideSession = new(StringComparer.OrdinalIgnoreCase);
+    private volatile bool _hidePads;
+    private volatile bool _hideReset;
+    private bool _hidingRequested;
+
     private IVirtualPad? _pad;
     private TimeSpan _nextPadAttempt;
     private bool[] _physicalAtPadConnect = new bool[XInputReader.SlotCount];
@@ -56,9 +62,11 @@ public sealed class RemapHost : IDisposable
     private string[] _padsSignature = Array.Empty<string>();
     private GamepadState _virtual;
 
-    public RemapHost(Func<VirtualPadType, IVirtualPad>? padFactory = null)
+    /// <param name="hidingJournalPath">File recording the pads hidden by PadForge, or null to never hide a pad.</param>
+    public RemapHost(Func<VirtualPadType, IVirtualPad>? padFactory = null, string? hidingJournalPath = null)
     {
         _padFactory = padFactory ?? ViGEmVirtualPad.Create;
+        _hiding = new PadHidingService(hidingJournalPath);
         Engine = new RemapEngine(_injector);
     }
 
@@ -69,6 +77,9 @@ public sealed class RemapHost : IDisposable
     public int? VirtualPadSlot { get { lock (_statusGate) return _padSlot; } }
     public PhysicalPadsSnapshot Physical { get { lock (_statusGate) return _physical; } }
     public GamepadState VirtualOutput { get { lock (_statusGate) return _virtual; } }
+
+    /// <summary>Whether the physical pads are currently hidden from games, and why not when it failed.</summary>
+    public (PadHidingStatus Status, string Message) Hiding => _hiding.State;
 
     /// <summary>Kind of the virtual pad requested by the active profile.</summary>
     public VirtualPadType VirtualPadType => (VirtualPadType)_virtualType;
@@ -100,6 +111,8 @@ public sealed class RemapHost : IDisposable
             _replacePad = true; // the loop thread swaps the controller kind
         }
         _wantPad = profile?.UsesVirtualPad == true;
+        _hidePads = profile?.Blocking.HidePhysicalPad == true;
+        _hideReset = true; // the profile may read another controller
         _nextPadAttempt = TimeSpan.Zero; // retry immediately (e.g. after installing the driver)
     }
 
@@ -139,12 +152,15 @@ public sealed class RemapHost : IDisposable
     {
         ManagePadLifecycle(now);
 
+        var reset = _hideReset; // read before the selected controller, which is written first
+        if (reset) _hideReset = false;
         var padSlot = _pad?.UserIndex;
         _padsBuffer.Clear();
         _xinput.Poll(now, slot => IsVirtualSlot(slot, padSlot), _padsBuffer);
         _sdl.Poll(now, _padsBuffer);
         var physical = new PhysicalPadsSnapshot(_padsBuffer.ToArray(), _physicalKey);
         Engine.OnPhysicalPad(physical.Merged);
+        UpdateHiding(physical, reset);
 
         var state = Engine.Tick(now);
         if (_pad is { IsConnected: true } pad
@@ -167,6 +183,40 @@ public sealed class RemapHost : IDisposable
             _lastPhysicalCount = physical.ConnectedCount;
             PhysicalPadsChanged?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Hides the pads read by the profile while it runs and its virtual pad is available: suspended or
+    /// without the virtual pad, the game must keep the real one. Pads stay hidden while unplugged, so
+    /// that a game cannot grab them on reconnection.
+    /// </summary>
+    private void UpdateHiding(PhysicalPadsSnapshot physical, bool reset)
+    {
+        var hide = _hidePads && (!_wantPad || _pad is { IsConnected: true }) && !Engine.IsSuspended;
+        if (!hide)
+        {
+            if (!_hidingRequested) return;
+            _hidingRequested = false;
+            _hideSession.Clear();
+            _hiding.Request(Array.Empty<string>());
+            return;
+        }
+
+        var changed = false;
+        if (reset)
+        {
+            changed = _hideSession.Count > 0;
+            _hideSession.Clear();
+        }
+        for (var i = 0; i < physical.Pads.Count; i++)
+        {
+            var pad = physical.Pads[i];
+            if (pad.InstancePath is { } path && (physical.SelectedKey is null || pad.Key == physical.SelectedKey))
+                changed |= _hideSession.Add(path);
+        }
+        if (!changed) return;
+        _hidingRequested = true;
+        _hiding.Request(_hideSession.ToArray());
     }
 
     /// <summary>
@@ -280,6 +330,7 @@ public sealed class RemapHost : IDisposable
         _running = false;
         _loop?.Join(1000);
         DropPad();
+        _hiding.Dispose(); // the physical pads become visible again
         // 3. make sure queued key-ups reach Windows before unhooking
         _injector.Flush(TimeSpan.FromMilliseconds(500));
         _hooks?.Dispose();

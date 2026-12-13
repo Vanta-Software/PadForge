@@ -22,13 +22,14 @@ public static class DriverInfo
         }
     }
 
-    /// <summary>Path of the official signed installer shipped next to PadForge.exe, if present.</summary>
-    public static string? BundledSetupPath
+    /// <summary>Optional driver that hides the physical pad from games.</summary>
+    public const string HidHideSetupName = "HidHide_1.5.230_x64.exe";
+    public const string HidHideReleaseUrl = "https://github.com/nefarius/HidHide/releases/tag/v1.5.230.0";
+
+    /// <summary>Path of an official signed installer shipped next to PadForge.exe, if present.</summary>
+    public static string? BundledSetupPath(string name)
     {
-        get
-        {
-            var path = Path.Combine(AppContext.BaseDirectory, "redist", BundledSetupName);
-            return File.Exists(path) ? path : null;
-        }
+        var path = Path.Combine(AppContext.BaseDirectory, "redist", name);
+        return File.Exists(path) ? path : null;
     }
 }

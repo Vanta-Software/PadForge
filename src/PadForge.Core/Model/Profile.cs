@@ -59,7 +59,7 @@ public sealed class PadToPadSettings
 
 /// <summary>
 /// Which physical inputs PadForge hides from other applications while the profile is active.
-/// Keyboard and mouse blocking uses low-level hooks; the physical pad cannot be hidden in V1.
+/// Keyboard and mouse blocking uses low-level hooks; hiding the pad needs the optional HidHide driver.
 /// </summary>
 public sealed class BlockingSettings
 {
@@ -71,6 +71,12 @@ public sealed class BlockingSettings
 
     /// <summary>Freeze the cursor while the mouse drives a stick (the movement only feeds the stick).</summary>
     public bool BlockMouseMovement { get; set; }
+
+    /// <summary>
+    /// Hide the physical controller from other applications, so a game only sees the virtual one.
+    /// Needs the optional HidHide driver; has no effect on Xbox / XInput controllers.
+    /// </summary>
+    public bool HidePhysicalPad { get; set; }
 
     public BlockingSettings Clone() => (BlockingSettings)MemberwiseClone();
 }
@@ -151,6 +157,8 @@ public sealed class AppSettings
     public AnimationSettings Animation { get; set; } = new();
 
     public UpdateSettings Updates { get; set; } = new();
+
+    public GameModeSettings GameMode { get; set; } = new();
 }
 
 /// <summary>Update checks against the project's GitHub releases (no account, no personal data sent).</summary>

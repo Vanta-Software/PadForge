@@ -40,18 +40,31 @@ dotnet publish (Join-Path $root 'tools\PadForge.SelfTest') -c Release -r win-x64
     -p:DebugType=none -o $publish
 if ($LASTEXITCODE -ne 0) { throw "La publication de l'autotest a échoué." }
 
-$redist = Join-Path $root 'installer\redist\ViGEmBus_1.22.0_x64_x86_arm64.exe'
-if (-not (Test-Path $redist)) {
-    Step 'Téléchargement de ViGEmBus 1.22.0 (GitHub officiel)'
-    New-Item -ItemType Directory -Force (Split-Path $redist) | Out-Null
-    Invoke-WebRequest 'https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe' -OutFile $redist -UseBasicParsing
-}
-$sig = Get-AuthenticodeSignature $redist
-if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Nefarius Software Solutions') {
-    throw "Signature inattendue pour $redist : $($sig.Status) $($sig.SignerCertificate.Subject)"
-}
+# Official driver installers, shipped unmodified: pinned SHA-256 + Authenticode signature of the author.
+$drivers = @(
+    @{ Name = 'ViGEmBus_1.22.0_x64_x86_arm64.exe'
+       Url = 'https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe'
+       Sha256 = '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A' },
+    @{ Name = 'HidHide_1.5.230_x64.exe'
+       Url = 'https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe'
+       Sha256 = 'F4BBBCB82E6258641B887C74BC81C4C5F66E4AA811808DFC304347687B7605F6' }
+)
 New-Item -ItemType Directory -Force (Join-Path $publish 'redist') | Out-Null
-Copy-Item $redist (Join-Path $publish 'redist') -Force
+foreach ($driver in $drivers) {
+    $redist = Join-Path $root "installer\redist\$($driver.Name)"
+    if (-not (Test-Path $redist)) {
+        Step "Téléchargement de $($driver.Name) (GitHub officiel)"
+        New-Item -ItemType Directory -Force (Split-Path $redist) | Out-Null
+        Invoke-WebRequest $driver.Url -OutFile $redist -UseBasicParsing
+    }
+    $hash = (Get-FileHash $redist -Algorithm SHA256).Hash
+    if ($hash -ne $driver.Sha256) { throw "Empreinte inattendue pour $redist : $hash" }
+    $sig = Get-AuthenticodeSignature $redist
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Nefarius Software Solutions') {
+        throw "Signature inattendue pour $redist : $($sig.Status) $($sig.SignerCertificate.Subject)"
+    }
+    Copy-Item $redist (Join-Path $publish 'redist') -Force
+}
 
 Step 'Archive portable'
 $zip = Join-Path $artifacts "PadForge-$version-portable-x64.zip"

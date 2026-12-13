@@ -6,7 +6,8 @@ namespace PadForge.Windows;
 /// <param name="Key">Stable identifier saved in profiles ("xinput:0", "sdl:054c0ce6:0"…).</param>
 /// <param name="Name">Name shown to the user.</param>
 /// <param name="Source">Reading API: "XInput" or "SDL".</param>
-public sealed record PhysicalPad(string Key, string Name, PadFamily Family, string Source, GamepadState State);
+/// <param name="InstancePath">Windows device instance path, or null when the pad cannot be hidden (XInput).</param>
+public sealed record PhysicalPad(string Key, string Name, PadFamily Family, string Source, GamepadState State, string? InstancePath = null);
 
 /// <summary>Physical controllers seen during one engine step, plus the selection of the active profile.</summary>
 public sealed class PhysicalPadsSnapshot

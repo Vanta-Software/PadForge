@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using PadForge.Core.Engine;
 using PadForge.Core.Model;
 using PadForge.Core.Storage;
 using PadForge.Windows;
@@ -19,7 +20,7 @@ public enum EditMode { Keyboard, Pad, PadToPad }
 /// Main screen. The profile selected in the list is the active one (the one the engine runs);
 /// "Suspendre" pauses it. The table shows either keyboard/mouse sources or pad sources.
 /// </summary>
-public sealed class MainViewModel : ObservableObject, IDisposable
+public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
 {
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
 
@@ -49,7 +50,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _panelDetail = "";
     private bool _driverMissing;
 
-    public MainViewModel(ProfileStore store, RemapHost host, Dispatcher dispatcher)
+    public MainViewModel(ProfileStore store, RemapHost host, StartupRegistration startup, Dispatcher dispatcher)
     {
         _store = store;
         _host = host;
@@ -71,7 +72,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _saveTimer.Stop();
 
         Updates = new UpdatesViewModel(_settings.Updates, SaveSettings,
-            () => System.Windows.Application.Current.Shutdown(), _dispatcher);
+            () => ((App)System.Windows.Application.Current).Quit(), _dispatcher);
 
         Selected = Profiles.FirstOrDefault(p => p.Id == _settings.ActiveProfileId) ?? Profiles.FirstOrDefault();
 
@@ -100,8 +101,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ToggleAdvancedCommand = new RelayCommand(() => IsAdvancedOpen = !IsAdvancedOpen);
         RetryPadCommand = new RelayCommand(() => _host.RetryVirtualPad());
         InstallDriverCommand = new RelayCommand(InstallDriver);
+        InstallHidHideCommand = new RelayCommand(() => _ = InstallHidHideAsync(), () => !_installingHidHide);
         OpenDataFolderCommand = new RelayCommand(() => OpenFolder(_store.RootDirectory));
         CaptureHotkeyCommand = new RelayCommand(() => IsCapturingHotkey = true);
+
+        GameMode = new GameModeViewModel(_settings.GameMode, this, startup, _dispatcher);
     }
 
     // ------------------------------------------------------------------ bindable state
@@ -111,6 +115,50 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<RowViewModel> Rows { get; } = new();
 
     public UpdatesViewModel Updates { get; }
+
+    /// <summary>Automatic activation of a profile while a game runs.</summary>
+    public GameModeViewModel GameMode { get; }
+    private bool _applyingGameMode;
+
+    void IGameModeHost.SaveSettings() => SaveSettings();
+
+    void IGameModeHost.ApplyGameMode(GameModeAction action)
+    {
+        _applyingGameMode = true;
+        try
+        {
+            if (action.SelectProfile is { } id && Profiles.FirstOrDefault(p => p.Id == id) is { } profile) Selected = profile;
+        }
+        finally
+        {
+            _applyingGameMode = false;
+        }
+        if (action.SetSuspended is { } suspended) _host.Engine.SetSuspended(suspended);
+    }
+
+    ProfileViewModel IGameModeHost.GetOrCreateXboxProfile()
+    {
+        static bool Fits(ProfileViewModel p) => p.PadToPadEnabled && p.VirtualPad == VirtualPadType.Xbox360;
+        if (Selected is { } current && Fits(current)) return current;
+        if (Profiles.FirstOrDefault(Fits) is { } existing) return existing;
+        var created = Wrap(DefaultProfiles.PadToXbox());
+        Profiles.Add(created);
+        _store.SaveProfile(created.ToModel());
+        return created;
+    }
+
+    /// <summary>Hidden in the notification area: stop refreshing the live view (the engine keeps running).</summary>
+    public void SetWindowVisible(bool visible)
+    {
+        if (visible) _refresh.Start();
+        else _refresh.Stop();
+    }
+
+    public bool HidHideInstalled => HidHideDevice.IsInstalled();
+
+    /// <summary>State of the "hide the physical pad" option, empty when the active profile does not use it.</summary>
+    public string HidingText { get => _hidingText; private set => SetField(ref _hidingText, value); }
+    private string _hidingText = "";
 
     /// <summary>Selected profile = active profile.</summary>
     public ProfileViewModel? Selected
@@ -125,8 +173,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             foreach (var p in Profiles) p.IsActive = p == value;
             _host.ApplyProfile(value?.ToModel());
             if (value is not null) SyncPhysicalPadOptions(_host.Physical);
-            _settings.ActiveProfileId = value?.Id;
-            SaveSettings();
+            if (!_applyingGameMode) // a game's profile is temporary: the next start opens the user's own choice
+            {
+                _settings.ActiveProfileId = value?.Id;
+                SaveSettings();
+            }
             // open the tab that matches the profile's main use
             if (value is not null)
             {
@@ -333,6 +384,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand ToggleAdvancedCommand { get; }
     public ICommand RetryPadCommand { get; }
     public ICommand InstallDriverCommand { get; }
+    public ICommand InstallHidHideCommand { get; }
     public ICommand OpenDataFolderCommand { get; }
     public ICommand CaptureHotkeyCommand { get; }
 
@@ -343,6 +395,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var physical = _host.Physical;
         SyncPhysicalPadOptions(physical);
         if (Selected is { } profile) profile.SourceFamily = physical.SelectedFamily;
+        var hiding = _host.Hiding;
+        var gameView = DescribeHiding(hiding, physical);
+        HidingText = Selected is { HidePhysicalPad: true } ? gameView : "";
 
         if (IsPadMode)
         {
@@ -352,12 +407,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             PanelStatus = PanelConnected ? "Connectée" : physical.SelectedKey is null ? "Aucune manette" : "Débranchée";
             var detail = physical.SelectedKey is not null
                 ? physical.Selected is { } pad
-                    ? $"{pad.Name} ({pad.Source}). Les autres manettes sont ignorées par ce profil."
+                    ? $"{pad.Name} ({pad.Source}). Les autres manettes sont ignorées par ce profil. {gameView}"
                     : "La manette choisie pour ce profil n'est pas branchée."
                 : physical.ConnectedCount switch
                 {
                     0 => "Branchez une manette : Xbox, PlayStation, Switch ou générique (USB ou Bluetooth).",
-                    1 => $"{physical.Pads[0].Name} ({physical.Pads[0].Source}). Le jeu voit aussi cette manette.",
+                    1 => $"{physical.Pads[0].Name} ({physical.Pads[0].Source}). {gameView}",
                     var n => $"{n} manettes connectées : leurs entrées sont combinées. Choisissez-en une ci-dessus si besoin.",
                 };
             if (_host.SdlError is { } sdl) detail += " " + sdl;
@@ -387,7 +442,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 var source = physical.SelectedKey is not null
                     ? physical.Selected?.Name ?? "la manette choisie (débranchée)"
                     : physical.ConnectedCount switch { 0 => "aucune manette branchée", 1 => physical.Pads[0].Name, var n => $"{n} manettes combinées" };
-                detail = ($"Recopie : {source}. Le jeu voit aussi la manette physique. " + detail).Trim();
+                detail = ($"Recopie : {source}. {gameView} " + detail).Trim();
             }
             PanelDetail = detail;
             DriverMissing = status == VirtualPadStatus.DriverMissing;
@@ -398,6 +453,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(RightY));
         OnPropertyChanged(nameof(LeftText));
         OnPropertyChanged(nameof(RightText));
+    }
+
+    private string DescribeHiding((PadHidingStatus Status, string Message) hiding, PhysicalPadsSnapshot physical)
+    {
+        const string visible = "Le jeu voit aussi la manette physique.";
+        if (Selected is not { HidePhysicalPad: true }) return visible;
+        var read = physical.SelectedKey is null ? physical.Pads : physical.Pads.Where(p => p.Key == physical.SelectedKey).ToList();
+        return hiding.Status switch
+        {
+            PadHidingStatus.Error => "Masquage impossible : " + hiding.Message,
+            PadHidingStatus.Hidden when read.Any(p => p.InstancePath is null) => "Les manettes Xbox ne peuvent pas être masquées : le jeu les voit encore.",
+            PadHidingStatus.Hidden => "La vraie manette est masquée aux jeux.",
+            _ when IsSuspended => "Remappage suspendu : la vraie manette est de nouveau visible.",
+            _ when read.Count > 0 && read.All(p => p.InstancePath is null) => "Cette manette Xbox ne peut pas être masquée. " + visible,
+            _ => visible,
+        };
     }
 
     // ------------------------------------------------------------------ table rows
@@ -724,9 +795,45 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private bool _installingHidHide;
+
+    /// <summary>Runs the official HidHide installer, with its own wizard; only ever started by the user.</summary>
+    private async Task InstallHidHideAsync()
+    {
+        var setup = DriverInfo.BundledSetupPath(DriverInfo.HidHideSetupName);
+        var answer = MessageBox.Show(
+            "HidHide (Nefarius Software Solutions) est un pilote gratuit, signé, sous licence MIT. Il masque la vraie manette aux jeux.\n\n" +
+            "Son installation demande les droits administrateur et un redémarrage du PC : enregistrez votre travail avant de continuer.\n\n" +
+            (setup is null ? "Ouvrir la page officielle de téléchargement (GitHub) ?" : "Lancer l'installation ?"),
+            "PadForge", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+        if (setup is null)
+        {
+            Process.Start(new ProcessStartInfo(DriverInfo.HidHideReleaseUrl) { UseShellExecute = true });
+            return;
+        }
+        _installingHidHide = true;
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(setup) { UseShellExecute = true, Verb = "runas" });
+            if (p is not null) await p.WaitForExitAsync();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            StatusMessage = "Installation annulée.";
+        }
+        finally
+        {
+            _installingHidHide = false;
+            OnPropertyChanged(nameof(HidHideInstalled));
+            CommandManager.InvalidateRequerySuggested();
+        }
+        if (HidHideInstalled) StatusMessage = "HidHide est installé : redémarrez le PC pour l'activer.";
+    }
+
     private void InstallDriver()
     {
-        var setup = DriverInfo.BundledSetupPath;
+        var setup = DriverInfo.BundledSetupPath(DriverInfo.BundledSetupName);
         if (setup is null)
         {
             if (MessageBox.Show("L'installateur de ViGEmBus n'est pas inclus dans cette copie de PadForge.\n" +
@@ -761,6 +868,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         _refresh.Stop();
         Updates.Dispose();
+        GameMode.Dispose();
         CancelCapture();
         FlushSaves();
     }

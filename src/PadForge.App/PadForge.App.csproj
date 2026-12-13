@@ -4,10 +4,19 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- only for the notification area icon (TrayIcon.cs) -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- WFAC010: DPI awareness stays in the manifest, as WPF expects -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <AssemblyName>PadForge</AssemblyName>
     <RootNamespace>PadForge.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <!-- Optional branding: Assets\logo.png (title bar) and Assets\padforge.ico (exe icon). -->
   <PropertyGroup Condition="Exists('Assets\padforge.ico')">

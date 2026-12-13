@@ -282,6 +282,9 @@ public sealed class ProfileViewModel : ObservableObject
     public bool BlockMappedMouseButtons { get => _profile.Blocking.BlockMappedMouseButtons; set => SetSetting(_profile.Blocking.BlockMappedMouseButtons, value, v => _profile.Blocking.BlockMappedMouseButtons = v); }
     public bool BlockMouseMovement { get => _profile.Blocking.BlockMouseMovement; set => SetSetting(_profile.Blocking.BlockMouseMovement, value, v => _profile.Blocking.BlockMouseMovement = v); }
 
+    /// <summary>Hide the physical pad from games (optional HidHide driver).</summary>
+    public bool HidePhysicalPad { get => _profile.Blocking.HidePhysicalPad; set => SetSetting(_profile.Blocking.HidePhysicalPad, value, v => _profile.Blocking.HidePhysicalPad = v); }
+
     private void SetSetting<T>(T current, T value, Action<T> apply, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {
         if (EqualityComparer<T>.Default.Equals(current, value)) return;
