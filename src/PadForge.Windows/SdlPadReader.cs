@@ -127,7 +127,8 @@ public sealed class SdlPadReader : IDisposable
         var excluded =
             path.StartsWith("XInput", StringComparison.OrdinalIgnoreCase) // read by XInputReader
             || (type is SdlNative.TypeXbox360 or SdlNative.TypeXboxOne && !path.StartsWith(@"\\", StringComparison.Ordinal))
-            || DeviceTree.IsViGEmDevice(path); // a ViGEmBus virtual pad (ours or another tool's)
+            || DeviceTree.IsViGEmDevice(path) // a ViGEmBus virtual pad (ours or another tool's)
+            || DeviceTree.CanonicalInstanceId(path)?.StartsWith(@"HID\HIDCLASS\", StringComparison.OrdinalIgnoreCase) == true; // HIDMaestro
         if (excluded)
         {
             _devices[id] = Device.Skip;

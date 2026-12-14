@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
@@ -10,11 +11,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Reference Include="HIDMaestro.Core"><HintPath>..\..\lib\HIDMaestro.Core.dll</HintPath></Reference>
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
   </ItemGroup>
 
   <!-- SDL 3.4.22 (zlib licence), official win32-x64 build: reads every non-XInput controller -->
   <ItemGroup>
+    <None Include="..\..\lib\HIDMaestro-LICENSE.txt" Link="licenses\HIDMaestro-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="native\SDL3.dll" Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="native\SDL3-LICENSE.txt" Link="licenses\SDL3-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

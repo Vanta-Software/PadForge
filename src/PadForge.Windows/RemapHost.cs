@@ -13,6 +13,8 @@ public enum VirtualPadStatus
     Connected,
     /// <summary>ViGEmBus is not installed.</summary>
     DriverMissing,
+    /// <summary>The chosen controller needs PadForge to run as administrator.</summary>
+    ElevationRequired,
     Error,
 }
 
@@ -337,6 +339,13 @@ public sealed class RemapHost : IDisposable
             _physicalAtPadConnect = Enumerable.Range(0, XInputReader.SlotCount).Select(_xinput.IsConnected).ToArray();
             _pad.Connect();
             _lastSubmitted = GamepadState.Neutral;
+        }
+        catch (ElevationRequiredException)
+        {
+            DropPad();
+            SetStatus(VirtualPadStatus.ElevationRequired,
+                "Cette manette demande les droits administrateur. Au premier usage, son pilote (HIDMaestro) et un certificat créé sur ce PC sont installés.");
+            _nextPadAttempt = now + PadRetryDelay;
         }
         catch (VigemBusNotFoundException)
         {

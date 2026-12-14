@@ -5,6 +5,7 @@
 !/tests/
 !/tools/
 !/installer/
+!/lib/
 !/.gitignore
 !/.gitattributes
 !/README.md

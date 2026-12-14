@@ -52,6 +52,15 @@ public enum VirtualPadType
 
     /// <summary>DualShock 4 (PlayStation 4, HID): for games or emulators that expect a PlayStation pad.</summary>
     DualShock4,
+
+    // the ones below come from the HIDMaestro driver
+    XboxOneS,
+    XboxSeries,
+    XboxElite2,
+    DualSense,
+    DualSenseEdge,
+    DualShock3,
+    SwitchPro,
 }
 
 /// <summary>Order used for key groups such as ZQSD / WASD: up, left, down, right.</summary>
@@ -128,7 +137,12 @@ public static class PadControlInfo
         };
     }
 
-    public static PadFamily FamilyOf(VirtualPadType type) => type == VirtualPadType.DualShock4 ? PadFamily.PlayStation : PadFamily.Xbox;
+    public static PadFamily FamilyOf(VirtualPadType type) => type switch
+    {
+        VirtualPadType.DualShock4 or VirtualPadType.DualSense or VirtualPadType.DualSenseEdge or VirtualPadType.DualShock3 => PadFamily.PlayStation,
+        VirtualPadType.SwitchPro => PadFamily.Nintendo,
+        _ => PadFamily.Xbox,
+    };
 
     /// <summary>Label of a control as printed on a pad of the given family (positions follow the Xbox layout).</summary>
     public static string DisplayName(PadControl c, PadFamily family) => family switch

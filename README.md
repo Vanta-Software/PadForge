@@ -7,8 +7,9 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
 - **n'importe quelle manette → clavier et souris** (ex. bouton A / Croix → touche E) : Xbox et XInput,
   PlayStation (DualShock 3/4, DualSense), Nintendo (Switch Pro, Joy-Con) et manettes génériques, en USB ou Bluetooth.
   Chaque profil lit toutes les manettes ou une manette précise ;
-- **clavier et souris → manette virtuelle au choix** par profil : **Xbox 360** (XInput) ou **DualShock 4**
-  (PlayStation 4), avec la souris sur un stick ;
+- **clavier et souris → manette virtuelle au choix** par profil : **Xbox 360** (XInput), **DualShock 4**
+  (PlayStation 4), **Xbox One S, Xbox Series X|S, Xbox Elite 2, DualSense, DualSense Edge, DualShock 3** ou
+  **Nintendo Switch Pro**, avec la souris sur un stick ;
 - **manette → manette** : la manette physique pilote la manette virtuelle (ex. DualSense vue comme une Xbox 360),
   sticks et gâchettes en analogique, avec remappage bouton par bouton ;
 - **vibrations** : celles demandées par le jeu à la manette virtuelle sont renvoyées vers la vraie manette ;
@@ -16,7 +17,8 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
 - **macros** : une entrée joue une suite de touches, clics ou boutons, avec durée, pause et appuis combinés ;
 - **macros clavier** : un onglet à part, où une touche ou un clic joue une suite de touches, sans manette ;
 - **turbo** : une entrée maintenue répète sa sortie, de 5 à 20 fois par seconde ;
-- **couleur** : barre lumineuse DualSense / DualShock 4 par profil, et aperçu de la manette réelle (teinte selon l'édition de la DualSense) et virtuelle ;
+- **couleur** : barre lumineuse DualSense / DualShock 4 par profil ;
+- **aperçus** : la manette réelle (teinte selon l'édition de la DualSense) et la virtuelle, dans les onglets à manettes ;
 - interface « verre fumé » noir et blanc avec un fond de rubans lumineux animé (rendu GPU, réglable ou désactivable).
 - **mode « Jeux »** : un profil s'active tout seul quand un jeu se lance (ex. GTA V avec une manette PS5) ;
 - profils locaux en JSON, raccourci global de suspension, blocage optionnel des entrées remappées.
@@ -36,6 +38,21 @@ Licence MIT. Pas de compte, pas de publicité, pas d'abonnement, aucune fonction
 
 Aucune alternative gratuite, signée et encore maintenue n'offre aujourd'hui une manette XInput virtuelle.
 L'architecture isole donc le pilote derrière l'interface `IVirtualPad`, pour pouvoir le remplacer sans toucher au moteur.
+
+### Les autres manettes virtuelles (HIDMaestro)
+
+Xbox One S, Series X|S, Elite 2 (sans les palettes), DualSense, DualSense Edge, DualShock 3 (sans vibration) et
+Switch Pro viennent de **HIDMaestro 2.4.2** (MIT). Elles ne changent rien tant qu'on n'en choisit pas une. Quand un
+profil en utilise une :
+
+- PadForge doit tourner **en administrateur** (bouton « Relancer en administrateur » dans le panneau de droite). Au
+  démarrage avec Windows, PadForge n'est pas administrateur : la manette attend la relance ;
+- au premier usage, le pilote et un certificat « HIDMaestroTestCert » sont installés. Le certificat est créé sur le
+  PC, propre à ce PC, pour la signature de code, et ajouté aux autorités de confiance de Windows ;
+- désinstaller PadForge ne les retire pas. Pour le faire, lancer en administrateur `HIDMaestroUninstall.exe`, fourni
+  dans l'archive des [versions de HIDMaestro](https://github.com/hifihedgehog/HIDMaestro/releases) (il retire
+  HIDMaestro pour tous les programmes qui l'utilisent) ;
+- des anti-triches détectent les manettes virtuelles.
 
 ## Mode « Jeux »
 
@@ -129,7 +146,7 @@ la version portable et `SHA256SUMS.txt`.
 
 ## Compiler
 
-Prérequis : SDK .NET 8. Inno Setup 6 est facultatif ; il sert uniquement à produire l'installateur.
+Prérequis : SDK .NET 10 et runtime .NET 8 (pour les tests). Inno Setup 6 est facultatif ; il sert uniquement à produire l'installateur.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
@@ -156,6 +173,7 @@ src/PadForge.Windows   adaptateurs de périphériques
   DeviceTree           reconnaissance des manettes virtuelles ViGEmBus
   SendInputInjector    émission clavier/souris (codes de balayage)
   ViGEmVirtualPad      manette virtuelle Xbox 360 ou DualShock 4
+  HidMaestroPad        les autres manettes virtuelles (HIDMaestro)
   RunningPrograms      programmes en cours (mode « Jeux »)
   HidHideDevice        commandes du pilote HidHide ; PadHidingService les applique hors de la boucle
   RemapHost            boucle ~1 kHz, cycle de vie, retour au neutre
@@ -164,7 +182,7 @@ tests/PadForge.Core.Tests   tests xUnit du moteur et du stockage
 tools/PadForge.SelfTest     autotest des adaptateurs sur la machine réelle
 ```
 
-**Pourquoi C#, .NET 8 et WPF :** accès natif direct à XInput, SendInput, aux hooks et à Raw Input ; client ViGEm
+**Pourquoi C#, .NET et WPF :** accès natif direct à XInput, SendInput, aux hooks et à Raw Input ; client ViGEm
 officiel en .NET ; un seul langage pour l'interface et le moteur ; version LTS. Le moteur ne dépend pas de Windows :
 il est testé sans matériel.
 

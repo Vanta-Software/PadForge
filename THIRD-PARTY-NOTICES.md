@@ -73,6 +73,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 - Copyright © .NET Foundation and Contributors — MIT License (https://github.com/dotnet/runtime)
 
+## HIDMaestro 2.4.2 (extra virtual controllers)
+
+- Source: https://github.com/hifihedgehog/HIDMaestro (release `v2.4.2`, file `HIDMaestro-v2.4.2.zip`)
+- Redistributed file: `lib/HIDMaestro.Core.dll` (unmodified)
+- SHA-256 of the downloaded archive: `3ad70c8e93a8984eb340faab3cbc72549432971cb8677b9c5eae5faa51a15f36`
+- License: MIT (`lib/HIDMaestro-LICENSE.txt`)
+
 ## SDL 3.4.22 (controller input)
 
 - Source: https://github.com/libsdl-org/SDL (release `release-3.4.22`, file `SDL3-3.4.22-win32-x64.zip`, official build)

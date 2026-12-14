@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using PadForge.App.ViewModels;
@@ -21,6 +22,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.FirstOrDefault(a => a.StartsWith(DataArgument, StringComparison.Ordinal)) is { } folder)
+            Environment.SetEnvironmentVariable("PADFORGE_DATA_DIR", folder[DataArgument.Length..]);
 
         // one instance per data folder (a test copy with PADFORGE_DATA_DIR may run beside the normal one)
         var instanceSuffix = "";
@@ -29,7 +32,29 @@ public partial class App : Application
                 System.Text.Encoding.UTF8.GetBytes(ProfileStore.DefaultRoot.ToUpperInvariant())))[..16];
         var startInBackground = e.Args.Contains(StartupRegistration.BackgroundArgument);
         var showRequestName = @"Local\PadForge.Show" + instanceSuffix;
-        _singleInstance = new Mutex(true, @"Local\PadForge.SingleInstance" + instanceSuffix, out var isFirst);
+        bool isFirst;
+        try
+        {
+            _singleInstance = new Mutex(true, @"Local\PadForge.SingleInstance" + instanceSuffix, out isFirst);
+        }
+        catch (UnauthorizedAccessException) // held by a copy running as administrator
+        {
+            if (!startInBackground) MessageBox.Show("PadForge est déjà ouvert en administrateur.", "PadForge", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
+        // restarted as administrator: wait for the previous copy to close
+        if (!isFirst && e.Args.Contains(RestartArgument))
+        {
+            try
+            {
+                isFirst = _singleInstance.WaitOne(TimeSpan.FromSeconds(15));
+            }
+            catch (AbandonedMutexException)
+            {
+                isFirst = true;
+            }
+        }
         if (!isFirst)
         {
             if (!startInBackground) ShowRunningInstance(showRequestName);
@@ -91,7 +116,34 @@ public partial class App : Application
 
         // started by Windows: stay in the notification area (unless that option was turned off since)
         if (startInBackground && _viewModel.GameMode.KeepRunning) _viewModel.SetWindowVisible(false);
-        else window.Show();
+        else
+        {
+            window.Show();
+            // once the window is painted; not when Windows starts us hidden
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => MessageBox.Show(window,
+                "PadForge est une version de test.\n\nCertaines fonctionnalités peuvent ne pas fonctionner et des bugs sont possibles.",
+                "PadForge TEST-VERSION", MessageBoxButton.OK, MessageBoxImage.Warning));
+        }
+    }
+
+    private const string RestartArgument = "--restart";
+    private const string DataArgument = "--data=";
+
+    public static void RestartAsAdministrator()
+    {
+        try
+        {
+            var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true, Verb = "runas" };
+            start.ArgumentList.Add(RestartArgument);
+            // Windows does not pass environment variables on to an elevated program
+            if (Environment.GetEnvironmentVariable("PADFORGE_DATA_DIR") is { Length: > 0 } data) start.ArgumentList.Add(DataArgument + data);
+            Process.Start(start)?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return; // the user said no to Windows
+        }
+        ((App)Current).Quit();
     }
 
     /// <summary>True once the application is really closing (not just hiding its window).</summary>

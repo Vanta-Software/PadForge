@@ -839,6 +839,8 @@
 
                         <StackPanel DockPanel.Dock="Bottom">
                             <TextBlock Text="{Binding PanelDetail}" Style="{StaticResource MutedText}" FontSize="13" Margin="0,8,0,0" />
+                            <Button Style="{StaticResource GhostButton}" Content="Relancer en administrateur" Command="{Binding ElevateCommand}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                    Visibility="{Binding NeedsElevation, Converter={StaticResource BoolToVisibility}}" />
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0" Visibility="{Binding DriverMissing, Converter={StaticResource BoolToVisibility}}">
                                 <Button Style="{StaticResource GhostButton}" Content="Installer ViGEmBus" Command="{Binding InstallDriverCommand}" Margin="0,0,10,0" />
                                 <Button Style="{StaticResource GhostButton}" Content="Réessayer" Command="{Binding RetryPadCommand}" />
@@ -862,8 +864,26 @@
                             </StackPanel>
                         </Grid>
 
-                        <controls:GamepadView ColorCode="{Binding PanelColorCode}" State="{Binding PanelState}" IsLive="{Binding PanelConnected}" Family="{Binding PanelFamily}" Margin="0,18,0,0"
-                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <!-- both pads: the real one read by the profile, the virtual one the game sees -->
+                        <Grid Margin="0,14,0,0" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Réelle" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="Virtuelle" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Text="{Binding RealText}" Style="{StaticResource MutedText}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,8" />
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding VirtualText}" Style="{StaticResource MutedText}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,8" />
+                            <controls:GamepadView Grid.Row="2" State="{Binding RealState}" IsLive="{Binding RealConnected}" Family="{Binding RealFamily}"
+                                                  ColorCode="{Binding RealColorCode}" LightColor="{Binding Selected.LightColor}" />
+                            <controls:GamepadView Grid.Row="2" Grid.Column="2" State="{Binding VirtualState}" IsLive="{Binding VirtualConnected}" Family="{Binding VirtualFamily}" />
+                        </Grid>
                     </DockPanel>
                 </Border>
             </Grid>

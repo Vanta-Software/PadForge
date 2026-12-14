@@ -107,6 +107,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         CloseSettingsCommand = new RelayCommand(() => { IsSettingsOpen = false; IsCapturingHotkey = false; });
         ToggleAdvancedCommand = new RelayCommand(() => IsAdvancedOpen = !IsAdvancedOpen);
         RetryPadCommand = new RelayCommand(() => _host.RetryVirtualPad());
+        ElevateCommand = new RelayCommand(App.RestartAsAdministrator);
         InstallDriverCommand = new RelayCommand(InstallDriver);
         InstallHidHideCommand = new RelayCommand(() => _ = InstallHidHideAsync(), () => !_installingHidHide);
         OpenDataFolderCommand = new RelayCommand(() => OpenFolder(_store.RootDirectory));
@@ -280,13 +281,14 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         RealText = pad is null ? "Aucune manette branchée."
             : DualSense.Edition(pad.ColorCode) is { } edition ? $"{pad.Name} · édition {edition.Name}"
             : pad.Family == PadFamily.PlayStation ? $"{pad.Name} · édition non reconnue : dessin neutre."
-            : $"{pad.Name} · la couleur ne se règle que sur les manettes PlayStation.";
+            : IsColorMode ? $"{pad.Name} · la couleur ne se règle que sur les manettes PlayStation."
+            : pad.Name;
 
         var type = Selected?.VirtualPad ?? VirtualPadType.Xbox360;
         VirtualConnected = _host.PadStatus == VirtualPadStatus.Connected;
         VirtualState = _host.VirtualOutput;
         VirtualFamily = PadControlInfo.FamilyOf(type);
-        VirtualText = (type == VirtualPadType.DualShock4 ? "DualShock 4" : "Xbox 360")
+        VirtualText = ViGEmVirtualPad.DisplayName(type)
             + (VirtualConnected ? " · connectée" : " · inactive pour ce profil");
     }
 
@@ -353,7 +355,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
 
     public string OutputHeader => _mode == EditMode.Macros ? "Ce qui est joué"
         : _mode == EditMode.Pad ? "Sortie clavier et souris"
-        : Selected?.VirtualPad == VirtualPadType.DualShock4 ? "Sortie DualShock 4" : "Sortie Xbox 360";
+        : "Sortie " + ViGEmVirtualPad.DisplayName(Selected?.VirtualPad ?? VirtualPadType.Xbox360);
 
     // ---- controller choice (right panel)
     public IReadOnlyList<Choice> VirtualPadTypes => BindingOptions.VirtualPadTypes;
@@ -398,11 +400,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     private const string AllPadsLabel = "Toutes les manettes (entrées combinées)";
 
     /// <summary>Family used to draw the pad of the right panel.</summary>
-    public string? PanelColorCode { get => _panelColorCode; private set => SetField(ref _panelColorCode, value); }
-    private string? _panelColorCode;
 
-    public PadFamily PanelFamily { get => _panelFamily; private set => SetField(ref _panelFamily, value); }
-    private PadFamily _panelFamily;
 
     public bool IsSuspended
     {
@@ -515,6 +513,9 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     public ICommand CloseSettingsCommand { get; }
     public ICommand ToggleAdvancedCommand { get; }
     public ICommand RetryPadCommand { get; }
+    public ICommand ElevateCommand { get; }
+    public bool NeedsElevation { get => _needsElevation; private set => SetField(ref _needsElevation, value); }
+    private bool _needsElevation;
     public ICommand InstallDriverCommand { get; }
     public ICommand InstallHidHideCommand { get; }
     public ICommand OpenDataFolderCommand { get; }
@@ -528,7 +529,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         SyncPhysicalPadOptions(physical);
         if (Selected is { } profile) profile.SourceFamily = physical.SelectedFamily;
         OnPropertyChanged(nameof(ShiftLabel));
-        if (IsColorMode) RefreshPreviews(physical);
+        if (!IsMacroMode) RefreshPreviews(physical);
         var hiding = _host.Hiding;
         var gameView = DescribeHiding(hiding, physical);
         HidingText = Selected is { HidePhysicalPad: true } ? gameView : "";
@@ -536,8 +537,6 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         if (IsPadMode)
         {
             PanelState = physical.Merged;
-            PanelColorCode = physical.Selected?.ColorCode ?? (physical.SelectedKey is null && physical.Pads.Count == 1 ? physical.Pads[0].ColorCode : null);
-            PanelFamily = physical.SelectedFamily;
             PanelConnected = physical.SelectedConnected;
             PanelStatus = PanelConnected ? "Connectée" : physical.SelectedKey is null ? "Aucune manette" : "Débranchée";
             var detail = physical.SelectedKey is not null
@@ -553,19 +552,19 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             if (_host.SdlError is { } sdl) detail += " " + sdl;
             PanelDetail = detail;
             DriverMissing = false;
+            NeedsElevation = false;
         }
         else
         {
             var status = _host.PadStatus;
-            PanelColorCode = null; // a virtual pad has no edition
             PanelState = _host.VirtualOutput;
-            PanelFamily = PadControlInfo.FamilyOf(_host.VirtualPadType);
             PanelConnected = status == VirtualPadStatus.Connected;
             PanelStatus = status switch
             {
                 VirtualPadStatus.Connected => IsSuspended ? "Suspendue" : "Connectée",
                 VirtualPadStatus.Connecting => "Connexion…",
                 VirtualPadStatus.DriverMissing => "Pilote manquant",
+                VirtualPadStatus.ElevationRequired => "Droits requis",
                 VirtualPadStatus.Error => "Erreur",
                 _ => "Inactive",
             };
@@ -582,6 +581,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             }
             PanelDetail = detail;
             DriverMissing = status == VirtualPadStatus.DriverMissing;
+            NeedsElevation = status == VirtualPadStatus.ElevationRequired;
         }
         OnPropertyChanged(nameof(LeftX));
         OnPropertyChanged(nameof(LeftY));

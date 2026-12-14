@@ -78,6 +78,13 @@ public static class BindingOptions
     {
         new Choice(VirtualPadType.Xbox360, "Xbox 360 (XInput) : compatible avec la plupart des jeux PC"),
         new Choice(VirtualPadType.DualShock4, "DualShock 4 (PlayStation 4) : jeux et émulateurs PlayStation"),
+        new Choice(VirtualPadType.XboxOneS, "Xbox One S (administrateur)"),
+        new Choice(VirtualPadType.XboxSeries, "Xbox Series X|S (administrateur)"),
+        new Choice(VirtualPadType.XboxElite2, "Xbox Elite 2, sans les palettes (administrateur)"),
+        new Choice(VirtualPadType.DualSense, "DualSense, PS5 (administrateur)"),
+        new Choice(VirtualPadType.DualSenseEdge, "DualSense Edge (administrateur)"),
+        new Choice(VirtualPadType.DualShock3, "DualShock 3, PS3, sans vibration (administrateur)"),
+        new Choice(VirtualPadType.SwitchPro, "Nintendo Switch Pro (administrateur)"),
     };
 
     public static string Label(Binding b, PadFamily family = PadFamily.Xbox) => b.Type switch

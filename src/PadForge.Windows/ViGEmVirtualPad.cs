@@ -13,12 +13,20 @@ public static class ViGEmVirtualPad
     public static IVirtualPad Create(VirtualPadType type) => type switch
     {
         VirtualPadType.DualShock4 => new ViGEmDualShock4Pad(),
-        _ => new ViGEmXbox360Pad(),
+        VirtualPadType.Xbox360 => new ViGEmXbox360Pad(),
+        _ => new HidMaestroPad(type),
     };
 
     public static string DisplayName(VirtualPadType type) => type switch
     {
         VirtualPadType.DualShock4 => "DualShock 4",
+        VirtualPadType.XboxOneS => "Xbox One S",
+        VirtualPadType.XboxSeries => "Xbox Series X|S",
+        VirtualPadType.XboxElite2 => "Xbox Elite 2",
+        VirtualPadType.DualSense => "DualSense",
+        VirtualPadType.DualSenseEdge => "DualSense Edge",
+        VirtualPadType.DualShock3 => "DualShock 3",
+        VirtualPadType.SwitchPro => "Switch Pro",
         _ => "Xbox 360",
     };
 }
