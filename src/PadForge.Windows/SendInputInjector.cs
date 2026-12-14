@@ -27,7 +27,11 @@ public sealed unsafe class SendInputInjector : IOutputInjector, IDisposable
     public void KeyDown(VirtualKey key) => _queue.Add(Keyboard(key, up: false));
     public void KeyUp(VirtualKey key) => _queue.Add(Keyboard(key, up: true));
     public void MouseDown(MouseButton button) => _queue.Add(Mouse(button, up: false));
-    public void MouseUp(MouseButton button) => _queue.Add(Mouse(button, up: true));
+    public void MouseUp(MouseButton button)
+    {
+        if (button is MouseButton.WheelUp or MouseButton.WheelDown) return; // a notch has no release
+        _queue.Add(Mouse(button, up: true));
+    }
 
     public void MouseMove(int dx, int dy)
     {
@@ -82,6 +86,8 @@ public sealed unsafe class SendInputInjector : IOutputInjector, IDisposable
             case MouseButton.Right: flags = up ? Native.MOUSEEVENTF_RIGHTUP : Native.MOUSEEVENTF_RIGHTDOWN; break;
             case MouseButton.Middle: flags = up ? Native.MOUSEEVENTF_MIDDLEUP : Native.MOUSEEVENTF_MIDDLEDOWN; break;
             case MouseButton.X1: flags = up ? Native.MOUSEEVENTF_XUP : Native.MOUSEEVENTF_XDOWN; data = Native.XBUTTON1; break;
+            case MouseButton.WheelUp: flags = Native.MOUSEEVENTF_WHEEL; data = 120; break;
+            case MouseButton.WheelDown: flags = Native.MOUSEEVENTF_WHEEL; data = unchecked((uint)-120); break;
             default: flags = up ? Native.MOUSEEVENTF_XUP : Native.MOUSEEVENTF_XDOWN; data = Native.XBUTTON2; break;
         }
         return new Native.INPUT

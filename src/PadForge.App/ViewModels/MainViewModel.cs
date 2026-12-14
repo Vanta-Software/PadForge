@@ -89,6 +89,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         DeleteProfileCommand = new RelayCommand(p => DeleteProfile(p as ProfileViewModel ?? Selected));
         ImportProfileCommand = new RelayCommand(ImportProfile);
         ExportProfileCommand = new RelayCommand(ExportProfile, () => Selected is not null);
+        BackupProfilesCommand = new RelayCommand(BackupProfiles, () => Profiles.Count > 0);
         ToggleSuspendCommand = new RelayCommand(() => _host.Engine.ToggleSuspended(), () => Selected is not null);
         AddBindingCommand = new RelayCommand(AddBinding, () => Selected is not null);
         AddStickGroupCommand = new RelayCommand(AddStickGroup, () => Selected is not null);
@@ -133,12 +134,19 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
 
     void IGameModeHost.SaveSettings() => SaveSettings();
 
+    /// <summary>The profile changed without a click in the window (controller or game).</summary>
+    public event Action<string>? ProfileSwitched;
+
     void IGameModeHost.ApplyGameMode(GameModeAction action)
     {
         _applyingGameMode = true;
         try
         {
-            if (action.SelectProfile is { } id && Profiles.FirstOrDefault(p => p.Id == id) is { } profile) Selected = profile;
+            if (action.SelectProfile is { } id && Profiles.FirstOrDefault(p => p.Id == id) is { } profile)
+            {
+                Selected = profile;
+                ProfileSwitched?.Invoke(profile.Name);
+            }
         }
         finally
         {
@@ -537,6 +545,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     public ICommand ImportProfileCommand { get; }
     public ICommand ExportProfileCommand { get; }
     public ICommand ToggleSuspendCommand { get; }
+    public ICommand BackupProfilesCommand { get; }
     public ICommand AddBindingCommand { get; }
     public ICommand AddStickGroupCommand { get; }
     public ICommand AddMouseStickCommand { get; }
@@ -821,6 +830,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         if (Profiles.Count < 2 || Selected is not { } current) return;
         Selected = Profiles[(Profiles.IndexOf(current) + step + Profiles.Count) % Profiles.Count];
         StatusMessage = $"Profil « {Selected!.Name} » choisi depuis la manette.";
+        ProfileSwitched?.Invoke(Selected.Name);
     }
 
     private void StartCapture(string prompt, Action? onCancel, Action<Binding> onCaptured)
@@ -957,12 +967,15 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         if (dialog.ShowDialog() != true) return;
         try
         {
-            var profile = ProfileStore.Import(dialog.FileName);
-            var vm = Wrap(profile);
-            Profiles.Add(vm);
-            _store.SaveProfile(profile);
-            Selected = vm;
-            StatusMessage = $"Profil « {profile.Name} » importé.";
+            var (added, skipped) = ProfileStore.ImportAll(dialog.FileName, Profiles.Select(p => p.ToModel()));
+            foreach (var profile in added)
+            {
+                var vm = Wrap(profile);
+                Profiles.Add(vm);
+                _store.SaveProfile(profile);
+                if (added.Count == 1) Selected = vm;
+            }
+            StatusMessage = $"{added.Count} profil(s) importé(s)" + (skipped > 0 ? $", {skipped} déjà présent(s)." : ".");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -989,6 +1002,27 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             MessageBox.Show("Export impossible :\n" + ex.Message, "PadForge", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void BackupProfiles()
+    {
+        FlushSaves();
+        var dialog = new SaveFileDialog
+        {
+            Title = "Sauvegarder tous les profils",
+            Filter = "Sauvegarde PadForge (*.json)|*.json",
+            FileName = $"PadForge-profils-{DateTime.Now:yyyy-MM-dd}.json",
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            ProfileStore.ExportAll(Profiles.Select(p => p.ToModel()), dialog.FileName);
+            StatusMessage = $"{Profiles.Count} profil(s) sauvegardé(s) dans {dialog.FileName}. « Importer » les restaure.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show("Sauvegarde impossible :\n" + ex.Message, "PadForge", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

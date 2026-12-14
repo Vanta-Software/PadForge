@@ -108,6 +108,8 @@ public partial class App : Application
         window.HiddenToTray += OnHiddenToTray;
         _viewModel.PropertyChanged += (_, _) => UpdateTray();
         _viewModel.GameMode.PropertyChanged += (_, _) => UpdateTray();
+        var profileBar = new ProfileBar();
+        _viewModel.ProfileSwitched += profileBar.Announce;
         _host.BatteryLow += pad => Dispatcher.BeginInvoke(() => WarnLowBattery(pad));
         UpdateTray();
 

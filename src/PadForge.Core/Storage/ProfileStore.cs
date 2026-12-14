@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using PadForge.Core.Model;
 
@@ -182,6 +183,50 @@ public sealed class ProfileStore
         var p = PadForgeJson.DeserializeProfile(File.ReadAllText(path));
         p.Id = Guid.NewGuid();
         return p;
+    }
+
+    /// <summary>Every profile in one file, a JSON array.</summary>
+    public static void ExportAll(IEnumerable<Profile> profiles, string path) =>
+        WriteAtomic(path, JsonSerializer.Serialize(profiles, PadForgeJson.Options));
+
+    /// <summary>
+    /// Reads a backup or a single profile file. Returns the profiles to add: a backup never overwrites,
+    /// skips what is already there and keeps identities so the "Jeux" entries still match.
+    /// </summary>
+    public static (List<Profile> Added, int Skipped) ImportAll(string path, IEnumerable<Profile> existing)
+    {
+        JsonArray? array;
+        try
+        {
+            array = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
+                { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonArray;
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("Le fichier n'est pas un profil PadForge valide : " + ex.Message, ex);
+        }
+        if (array is null) return (new() { Import(path) }, 0);
+
+        // parse everything first: a damaged backup adds nothing
+        var read = array.Select(n => PadForgeJson.DeserializeProfile(n?.ToJsonString() ?? "null")).ToList();
+
+        static string Content(Profile p)
+        {
+            var copy = p.Clone();
+            copy.Id = Guid.Empty;
+            return PadForgeJson.SerializeProfile(copy);
+        }
+        var current = existing.ToList();
+        var known = current.Select(Content).ToHashSet();
+        var ids = current.Select(p => p.Id).ToHashSet();
+        var added = new List<Profile>();
+        foreach (var p in read)
+        {
+            if (!known.Add(Content(p))) continue;
+            if (!ids.Add(p.Id)) p.Id = Guid.NewGuid();
+            added.Add(p);
+        }
+        return (added, read.Count - added.Count);
     }
 
     private string PathFor(Guid id) => Path.Combine(ProfilesDir, id.ToString("D") + ".json");

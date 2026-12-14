@@ -17,8 +17,10 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
 - **macros** : une entrée joue une suite de touches, clics ou boutons, avec durée, pause et appuis combinés ;
 - **macros clavier** : un onglet à part, où une touche ou un clic joue une suite de touches, sans manette ;
 - **turbo** : une entrée maintenue répète sa sortie, de 5 à 20 fois par seconde ;
+- **molette** : une entrée fait un cran vers le haut ou le bas (avec le turbo, elle défile tant qu'on la tient) ;
 - **visée au gyroscope** (DualSense, DualShock 4, Switch Pro) : la manette bouge la souris, en maintenant une gâchette ou en permanence ;
 - **profil à la manette** : Back / Create / − maintenu puis croix gauche ou droite ;
+- **barre de profil** : quand la manette ou un jeu change de profil, son nom s'affiche 2 s en haut à gauche (pas sur un jeu en plein écran exclusif) ;
 - **enregistrement de macro** : jouez la suite de touches, clics ou boutons, puis Échap ;
 - **couleur** : barre lumineuse DualSense / DualShock 4 par profil ;
 - **zones mortes** : une par stick et par profil, contre un stick qui bouge tout seul ;
@@ -28,6 +30,7 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
 - **aperçus** : la manette réelle (teinte selon l'édition de la DualSense) et la virtuelle, dans les onglets à manettes ;
 - interface « verre fumé » noir et blanc avec un fond de rubans lumineux animé (rendu GPU, réglable ou désactivable).
 - **mode « Jeux »** : un profil s'active tout seul quand un jeu se lance (ex. GTA V avec une manette PS5) ;
+- **sauvegarde** de tous les profils en un fichier, restauré par « Importer » (la liste des jeux et les réglages n'y sont pas) ;
 - profils locaux en JSON, raccourci global de suspension, blocage optionnel des entrées remappées.
 
 Licence MIT. Pas de compte, pas de publicité, pas d'abonnement, aucune fonction payante.

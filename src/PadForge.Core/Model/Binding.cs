@@ -4,7 +4,8 @@ namespace PadForge.Core.Model;
 
 public enum BindingType { Key, Mouse, Pad }
 
-public enum MouseButton { Left, Right, Middle, X1, X2 }
+/// <summary>WheelUp / WheelDown are outputs only: one notch per press, turbo to keep scrolling.</summary>
+public enum MouseButton { Left, Right, Middle, X1, X2, WheelUp, WheelDown }
 
 /// <summary>
 /// One end of a mapping: a keyboard key, a mouse button or a pad control.
@@ -60,6 +61,8 @@ public sealed record Binding
         MouseButton.Middle => "Clic molette",
         MouseButton.X1 => "Bouton latéral 1",
         MouseButton.X2 => "Bouton latéral 2",
+        MouseButton.WheelUp => "Molette vers le haut",
+        MouseButton.WheelDown => "Molette vers le bas",
         _ => b.ToString(),
     };
 }

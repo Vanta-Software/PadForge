@@ -58,6 +58,29 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
+    public void Backup_restores_missing_profiles_and_overwrites_nothing()
+    {
+        var file = Path.Combine(_dir, "backup.json");
+        Directory.CreateDirectory(_dir);
+        var all = DefaultProfiles.All().ToList();
+        ProfileStore.ExportAll(all, file);
+
+        var (fresh, none) = ProfileStore.ImportAll(file, Array.Empty<Profile>());
+        Assert.Equal(all.Select(p => p.Id), fresh.Select(p => p.Id));
+        Assert.Equal(0, none);
+
+        var edited = all[0].Clone();
+        edited.Name = "Modifié depuis";
+        var (added, skipped) = ProfileStore.ImportAll(file, all.Skip(1).Prepend(edited));
+        Assert.Equal(all[0].Name, Assert.Single(added).Name);
+        Assert.NotEqual(edited.Id, added[0].Id);
+        Assert.Equal(all.Count - 1, skipped);
+
+        File.WriteAllText(file, "[{}, null]");
+        Assert.Throws<InvalidDataException>(() => ProfileStore.ImportAll(file, all));
+    }
+
+    [Fact]
     public void InvalidMappingsAreDroppedOnImport()
     {
         const string json = """
