@@ -33,6 +33,9 @@ public sealed class ViGEmXbox360Pad : IVirtualPad
     private readonly ViGEmClient _client;
     private IXbox360Controller? _pad;
     private int? _userIndex;
+    private volatile int _rumble; // written by the ViGEm feedback thread: large << 8 | small
+
+    public (byte Large, byte Small) Rumble => ((byte)(_rumble >> 8), (byte)_rumble);
 
     public ViGEmXbox360Pad()
     {
@@ -65,6 +68,8 @@ public sealed class ViGEmXbox360Pad : IVirtualPad
         if (_pad is not null) return;
         var pad = _client.CreateXbox360Controller();
         pad.AutoSubmitReport = false;
+        pad.FeedbackReceived += (_, e) => _rumble = e.LargeMotor << 8 | e.SmallMotor;
+        _rumble = 0;
         pad.Connect();
         _pad = pad;
         _userIndex = null;
@@ -86,6 +91,7 @@ public sealed class ViGEmXbox360Pad : IVirtualPad
         }
         _pad = null;
         _userIndex = null;
+        _rumble = 0;
     }
 
     public void Submit(in GamepadState s)
@@ -118,6 +124,9 @@ public sealed class ViGEmDualShock4Pad : IVirtualPad
 {
     private readonly ViGEmClient _client;
     private IDualShock4Controller? _pad;
+    private volatile int _rumble;
+
+    public (byte Large, byte Small) Rumble => ((byte)(_rumble >> 8), (byte)_rumble);
 
     public ViGEmDualShock4Pad()
     {
@@ -135,6 +144,10 @@ public sealed class ViGEmDualShock4Pad : IVirtualPad
         if (_pad is not null) return;
         var pad = _client.CreateDualShock4Controller();
         pad.AutoSubmitReport = false;
+#pragma warning disable CS0618 // the replacement (raw output reports) needs its own read thread
+        pad.FeedbackReceived += (_, e) => _rumble = e.LargeMotor << 8 | e.SmallMotor;
+#pragma warning restore CS0618
+        _rumble = 0;
         pad.Connect();
         _pad = pad;
         Submit(GamepadState.Neutral);
@@ -154,6 +167,7 @@ public sealed class ViGEmDualShock4Pad : IVirtualPad
             // already gone
         }
         _pad = null;
+        _rumble = 0;
     }
 
     public void Submit(in GamepadState s)

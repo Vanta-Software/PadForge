@@ -44,6 +44,17 @@ public sealed class XInputReader
         }
     }
 
+    /// <summary>Sets the motors of the pad with this key; XInput keeps them running until told otherwise.</summary>
+    public void Rumble(string key, byte large, byte small)
+    {
+        for (var i = 0; i < SlotCount; i++)
+        {
+            if (!_connected[i] || KeyOf(i) != key) continue;
+            var vibration = new Native.XINPUT_VIBRATION { wLeftMotorSpeed = (ushort)(large * 257), wRightMotorSpeed = (ushort)(small * 257) };
+            Native.XInputSetState((uint)i, ref vibration);
+        }
+    }
+
     public static string KeyOf(int slot) => "xinput:" + slot;
 
     public bool IsConnected(int slot) => _connected[slot];

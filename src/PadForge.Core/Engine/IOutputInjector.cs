@@ -25,6 +25,9 @@ public interface IVirtualPad : IDisposable
     /// <summary>XInput slot (0-3) used by the virtual pad, if Windows reported it yet.</summary>
     int? UserIndex { get; }
 
+    /// <summary>Latest vibration asked by the game: large (low frequency) and small (high frequency) motors.</summary>
+    (byte Large, byte Small) Rumble { get; }
+
     void Connect();
     void Disconnect();
     void Submit(in GamepadState state);

@@ -87,15 +87,18 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         ToggleSuspendCommand = new RelayCommand(() => _host.Engine.ToggleSuspended(), () => Selected is not null);
         AddBindingCommand = new RelayCommand(AddBinding, () => Selected is not null);
         AddStickGroupCommand = new RelayCommand(AddStickGroup, () => Selected is not null);
-        AddMouseStickCommand = new RelayCommand(() => { if (Selected is not null) Selected.MouseStickEnabled = true; },
+        AddMouseStickCommand = new RelayCommand(() => { if (Selected is not null) { ShiftLayer = false; Selected.MouseStickEnabled = true; } },
             () => Selected is { MouseStickEnabled: false });
         AddPadMouseCommand = new RelayCommand(() =>
         {
             if (Selected is not { } vm) return;
+            ShiftLayer = false;
             vm.PadMouseEnabled = true;
             Mode = EditMode.Pad;
             StatusMessage = "Le stick de la manette déplace maintenant la souris : réglez la vitesse ci-dessous.";
         }, () => Selected is { PadMouseEnabled: false });
+        ChooseShiftCommand = new RelayCommand(ChooseShift, () => Selected is not null);
+        ClearShiftCommand = new RelayCommand(ClearShift, () => Selected is { Shift: not null });
         OpenSettingsCommand = new RelayCommand(() => IsSettingsOpen = true);
         CloseSettingsCommand = new RelayCommand(() => { IsSettingsOpen = false; IsCapturingHotkey = false; });
         ToggleAdvancedCommand = new RelayCommand(() => IsAdvancedOpen = !IsAdvancedOpen);
@@ -170,6 +173,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             CancelCapture();
             FlushSaves();
             _selected = value;
+            ShiftLayer = false;
             foreach (var p in Profiles) p.IsActive = p == value;
             _host.ApplyProfile(value?.ToModel());
             if (value is not null) SyncPhysicalPadOptions(_host.Physical);
@@ -188,6 +192,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             }
             OnPropertyChanged();
             OnPropertyChanged(nameof(OutputHeader));
+            RefreshShift();
             RebuildRows(force: true);
         }
     }
@@ -222,6 +227,50 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
 
     /// <summary>The right panel offers the virtual controller type.</summary>
     public bool EmulatesPad => _mode != EditMode.Pad;
+
+    // ---- Shift layer: the table shows one layer at a time
+    private bool _shiftLayer;
+
+    public bool ShiftLayer
+    {
+        get => _shiftLayer;
+        private set
+        {
+            if (!SetField(ref _shiftLayer, value)) return;
+            OnPropertyChanged(nameof(IsBaseLayer));
+            OnPropertyChanged(nameof(IsShiftLayer));
+            RebuildRows(force: true);
+        }
+    }
+
+    public bool IsBaseLayer { get => !_shiftLayer; set { if (value) ShiftLayer = false; } }
+    public bool IsShiftLayer { get => _shiftLayer; set { if (value) ShiftLayer = true; } }
+    public bool HasShift => Selected?.Shift is not null;
+    public string ShiftLabel => Selected?.Shift is { } shift ? BindingOptions.Label(shift, Selected.SourceFamily) : "Choisir un bouton…";
+
+    private void RefreshShift()
+    {
+        if (!HasShift) ShiftLayer = false;
+        OnPropertyChanged(nameof(HasShift));
+        OnPropertyChanged(nameof(ShiftLabel));
+    }
+
+    private void ChooseShift()
+    {
+        if (Selected is not { } vm) return;
+        StartCapture("Appuyez sur la touche, le clic ou le bouton qui servira de Shift…", null, binding =>
+        {
+            vm.Shift = binding;
+            StatusMessage = $"Maintenez « {BindingOptions.Label(binding, vm.SourceFamily)} » pour utiliser la couche Shift.";
+        });
+    }
+
+    private void ClearShift()
+    {
+        if (Selected is not { } vm) return;
+        vm.Shift = null;
+        StatusMessage = "Shift retiré : les liaisons de la couche Shift sont conservées mais inactives.";
+    }
 
     public string InputHeader => _mode == EditMode.PadToPad ? "Manette physique" : "Entrée";
 
@@ -379,6 +428,8 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     public ICommand AddStickGroupCommand { get; }
     public ICommand AddMouseStickCommand { get; }
     public ICommand AddPadMouseCommand { get; }
+    public ICommand ChooseShiftCommand { get; }
+    public ICommand ClearShiftCommand { get; }
     public ICommand OpenSettingsCommand { get; }
     public ICommand CloseSettingsCommand { get; }
     public ICommand ToggleAdvancedCommand { get; }
@@ -395,6 +446,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         var physical = _host.Physical;
         SyncPhysicalPadOptions(physical);
         if (Selected is { } profile) profile.SourceFamily = physical.SelectedFamily;
+        OnPropertyChanged(nameof(ShiftLabel));
         var hiding = _host.Hiding;
         var gameView = DescribeHiding(hiding, physical);
         HidingText = Selected is { HidePhysicalPad: true } ? gameView : "";
@@ -489,28 +541,30 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         var vm = Selected;
         if (vm is null) return rows;
 
+        var layer = vm.Mappings.Where(m => m.Shifted == ShiftLayer).ToList();
+
         if (Mode == EditMode.Pad)
         {
-            if (vm.PadMouseEnabled) rows.Add(new PadMouseRow(vm));
-            foreach (var m in vm.Mappings.Where(m => m.Source.Type == BindingType.Pad && m.Target.Type != BindingType.Pad))
+            if (vm.PadMouseEnabled && !ShiftLayer) rows.Add(new PadMouseRow(vm));
+            foreach (var m in layer.Where(m => m.Source.Type == BindingType.Pad && m.Target.Type != BindingType.Pad))
                 rows.Add(new BindingRow(m, BindingOptions.KeyboardMouseOutputs(vm.TargetFamily), CaptureForRow, RemoveRow));
             return rows;
         }
 
         if (Mode == EditMode.PadToPad)
         {
-            rows.Add(new PassthroughRow(vm));
-            foreach (var m in vm.Mappings.Where(m => m.Source.Type == BindingType.Pad && m.Target.Type == BindingType.Pad))
+            if (!ShiftLayer) rows.Add(new PassthroughRow(vm));
+            foreach (var m in layer.Where(m => m.Source.Type == BindingType.Pad && m.Target.Type == BindingType.Pad))
                 rows.Add(new BindingRow(m, BindingOptions.PadOutputs(vm.TargetFamily), CaptureForRow, RemoveRow));
             return rows;
         }
 
-        var candidates = vm.Mappings.Where(m => m.Source.Type != BindingType.Pad).ToList();
+        var candidates = layer.Where(m => m.Source.Type != BindingType.Pad).ToList();
         var used = new HashSet<MappingViewModel>();
         foreach (var side in new[] { StickSide.Left, StickSide.Right })
         {
             var slots = Enum.GetValues<StickDirection>().Select(dir => candidates.FirstOrDefault(m =>
-                !used.Contains(m) && m.Source.Type == BindingType.Key && m.Target.Type == BindingType.Pad &&
+                !used.Contains(m) && !m.IsMacro && m.Source.Type == BindingType.Key && m.Target.Type == BindingType.Pad &&
                 PadControlInfo.AsStickDirection(m.Target.Pad!.Value) == (side, dir))).ToList();
             if (slots.All(s => s is null)) continue;
             foreach (var s in slots.Where(s => s is not null)) used.Add(s!);
@@ -519,7 +573,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             rows.Add(new StickGroupRow(side, slotVms, RemoveGroup));
         }
 
-        if (vm.MouseStickEnabled) rows.Add(new MouseMoveRow(vm));
+        if (vm.MouseStickEnabled && !ShiftLayer) rows.Add(new MouseMoveRow(vm));
 
         foreach (var m in candidates.Where(m => !used.Contains(m)))
             rows.Add(new BindingRow(m, BindingOptions.PadOutputs(vm.TargetFamily), CaptureForRow, RemoveRow));
@@ -541,7 +595,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             ? new[] { VirtualKey.Z, VirtualKey.Q, VirtualKey.S, VirtualKey.D }
             : new[] { VirtualKey.Up, VirtualKey.Left, VirtualKey.Down, VirtualKey.Right };
         foreach (var dir in Enum.GetValues<StickDirection>())
-            vm.AddMapping(new Mapping(Binding.OfKey(keys[(int)dir]), Binding.OfPad(PadControlInfo.StickControl(side, dir))));
+            vm.AddMapping(new Mapping(Binding.OfKey(keys[(int)dir]), Binding.OfPad(PadControlInfo.StickControl(side, dir))) { Shifted = ShiftLayer });
         StatusMessage = "Groupe directionnel ajouté : cliquez sur une touche pour la changer.";
     }
 
@@ -566,7 +620,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
                 target = Binding.OfKey(VirtualKey.E);
                 Mode = EditMode.Pad;
             }
-            vm.AddMapping(new Mapping(binding, target));
+            vm.AddMapping(new Mapping(binding, target) { Shifted = ShiftLayer });
             StatusMessage = $"Liaison ajoutée pour « {BindingOptions.Label(binding)} » : choisissez la sortie.";
         });
     }
@@ -588,7 +642,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         {
             slot.IsCapturing = false;
             if (slot.Mapping is { } m) m.Source = binding;
-            else Selected?.AddMapping(new Mapping(binding, Binding.OfPad(PadControlInfo.StickControl(side, slot.Direction))));
+            else Selected?.AddMapping(new Mapping(binding, Binding.OfPad(PadControlInfo.StickControl(side, slot.Direction))) { Shifted = ShiftLayer });
         });
     }
 
@@ -656,7 +710,9 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         _dirty.Add(vm);
         _saveTimer.Stop();
         _saveTimer.Start();
-        if (vm == Selected) RebuildRows(force: false);
+        if (vm != Selected) return;
+        RefreshShift();
+        RebuildRows(force: false);
     }
 
     /// <summary>Writes pending edits to disk and reloads the active profile into the engine.</summary>

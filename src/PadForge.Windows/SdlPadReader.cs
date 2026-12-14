@@ -83,6 +83,18 @@ public sealed class SdlPadReader : IDisposable
         }
     }
 
+    /// <summary>Sets the motors of the pad with this key, for one second unless refreshed.</summary>
+    public void Rumble(string key, byte large, byte small)
+    {
+        foreach (var d in _devices.Values)
+        {
+            if (d.Excluded || d.Key != key) continue;
+            var (low, high) = ((ushort)(large * 257), (ushort)(small * 257));
+            if (d.IsGamepad) SdlNative.SDL_RumbleGamepad(d.Handle, low, high, 1000);
+            else SdlNative.SDL_RumbleJoystick(d.Handle, low, high, 1000);
+        }
+    }
+
     private void Rescan()
     {
         var ids = SdlNative.SDL_GetJoysticks(out var count);

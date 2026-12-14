@@ -9,6 +9,9 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
   (PlayStation 4), avec la souris sur un stick ;
 - **manette → manette** : la manette physique pilote la manette virtuelle (ex. DualSense vue comme une Xbox 360),
   sticks et gâchettes en analogique, avec remappage bouton par bouton ;
+- **vibrations** : celles demandées par le jeu à la manette virtuelle sont renvoyées vers la vraie manette ;
+- **Shift** : un bouton maintenu donne accès à une deuxième couche de liaisons (une entrée absente garde sa liaison normale) ;
+- **macros** : une entrée joue une suite de touches, clics ou boutons, avec durée, pause et appuis combinés ;
 - interface « verre fumé » noir et blanc avec un fond de rubans lumineux animé (rendu GPU, réglable ou désactivable).
 - **mode « Jeux »** : un profil s'active tout seul quand un jeu se lance (ex. GTA V avec une manette PS5) ;
 - profils locaux en JSON, raccourci global de suspension, blocage optionnel des entrées remappées.
@@ -196,6 +199,5 @@ puis centre les sticks et les gâchettes avant de débrancher la manette virtuel
 
 - Gyroscope et pavé tactile des manettes PlayStation.
 - Courbes de réponse avancées : courbes par axe, zones mortes, accélération de la souris.
-- Couches de commandes : touches « Shift » de couche, appui long, double appui, macros.
-- Retour des vibrations vers la manette physique.
+- Couches de commandes : appui long, double appui, enregistrement des macros en direct.
 - Signature de code des binaires, pour Smart App Control et SmartScreen.

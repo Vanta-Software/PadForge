@@ -21,8 +21,25 @@ public sealed class RemapEngine
     private Hotkey? _hotkey;
     private bool _suspended;
 
-    private Dictionary<Binding, Binding[]> _targetsBySource = new();
-    private readonly HashSet<Binding> _activeSources = new();
+    private static readonly Dictionary<PadControl, Binding> PadBindings = AllPadControls.ToDictionary(c => c, Binding.OfPad);
+
+    /// <summary>What one input does in one layer.</summary>
+    private sealed record LayerAction(Binding[] Targets, MacroEvent[][] Macros);
+
+    private sealed class RunningMacro
+    {
+        public required MacroEvent[] Events;
+        public TimeSpan? Start;
+        public int Next;
+    }
+
+    private Dictionary<Binding, LayerAction> _base = new();
+    private Dictionary<Binding, LayerAction> _shifted = new();
+    private Binding? _shiftSource;
+    private bool _shiftHeld;
+    private readonly List<RunningMacro> _macros = new();
+    // the targets pressed by each held input: a layer change must not alter what its release lets go
+    private readonly Dictionary<Binding, Binding[]> _activeSources = new();
     private readonly Dictionary<Binding, int> _targetCounts = new();
 
     private readonly HashSet<VirtualKey> _keysDown = new();
@@ -41,8 +58,6 @@ public sealed class RemapEngine
 
     // physical pad → virtual pad passthrough
     private GamepadState _physicalState;
-    private HashSet<PadControl> _remappedPadControls = new();
-    private bool _leftStickRemapped, _rightStickRemapped;
     private TimeSpan? _lastCursorTime;
     private double _cursorRemX, _cursorRemY;
 
@@ -90,11 +105,9 @@ public sealed class RemapEngine
         {
             ReleaseAllLocked();
             _profile = profile?.Clone();
-            _targetsBySource = BuildIndex(_profile);
-            _remappedPadControls = _targetsBySource.Keys.Where(b => b.Type == BindingType.Pad).Select(b => b.Pad!.Value).ToHashSet();
-            // a stick stops being copied as soon as one of its directions is remapped
-            _leftStickRemapped = Enum.GetValues<StickDirection>().Any(d => _remappedPadControls.Contains(PadControlInfo.StickControl(StickSide.Left, d)));
-            _rightStickRemapped = Enum.GetValues<StickDirection>().Any(d => _remappedPadControls.Contains(PadControlInfo.StickControl(StickSide.Right, d)));
+            _base = BuildIndex(_profile, shifted: false);
+            _shifted = BuildIndex(_profile, shifted: true);
+            _shiftSource = _profile?.Shift?.Normalize();
             _mouseStick.Configure(_profile?.MouseStick ?? new MouseStickSettings());
         }
     }
@@ -191,10 +204,11 @@ public sealed class RemapEngine
             return _blockedKeys.Remove(key);
         }
 
-        if (!Running || !_targetsBySource.ContainsKey(source))
+        // a repeat must not start hiding a key that applications already saw go down
+        if (isRepeat || !Running || !IsMapped(source))
             return _blockedKeys.Contains(key);
 
-        if (!isRepeat) HandleSource(source, true);
+        HandleSource(source, true);
         if (_profile!.Blocking.BlockMappedKeys)
         {
             _blockedKeys.Add(key);
@@ -221,7 +235,7 @@ public sealed class RemapEngine
                 HandleSource(source, false);
                 block = _blockedMouse.Remove(button);
             }
-            else if (Running && _targetsBySource.ContainsKey(source))
+            else if (Running && IsMapped(source))
             {
                 HandleSource(source, true);
                 block = _profile!.Blocking.BlockMappedMouseButtons;
@@ -287,6 +301,7 @@ public sealed class RemapEngine
     {
         lock (_gate)
         {
+            RunMacrosLocked(now);
             if (Running && _profile!.MouseStick.Enabled)
             {
                 (_mouseX, _mouseY) = _mouseStick.Update(now);
@@ -371,20 +386,58 @@ public sealed class RemapEngine
         return true;
     }
 
+    private bool IsMapped(Binding source) => source == _shiftSource || Resolve(source) is not null;
+
+    private LayerAction? Resolve(Binding source) =>
+        _shiftHeld && _shifted.TryGetValue(source, out var shifted) ? shifted : _base.GetValueOrDefault(source);
+
     private void HandleSource(Binding source, bool down)
     {
-        if (down)
+        if (source == _shiftSource)
         {
-            if (!_targetsBySource.TryGetValue(source, out var targets) || !_activeSources.Add(source)) return;
-            foreach (var t in targets) Press(t);
+            if (down && !Running) return;
+            _shiftHeld = down;
+        }
+        else if (down)
+        {
+            if (_activeSources.ContainsKey(source) || Resolve(source) is not { } action) return;
+            _activeSources.Add(source, action.Targets);
+            foreach (var t in action.Targets) Press(t);
+            foreach (var events in action.Macros)
+            {
+                // runs once to the end; pressing again meanwhile does nothing
+                if (!_macros.Any(m => m.Events == events)) _macros.Add(new RunningMacro { Events = events });
+            }
         }
         else
         {
-            if (!_activeSources.Remove(source)) return;
-            if (!_targetsBySource.TryGetValue(source, out var targets)) return;
+            if (!_activeSources.Remove(source, out var targets)) return;
             foreach (var t in targets) Release(t);
         }
         RecomputeVirtualLocked();
+    }
+
+    private void RunMacrosLocked(TimeSpan now)
+    {
+        for (var i = _macros.Count - 1; i >= 0; i--)
+        {
+            var macro = _macros[i];
+            macro.Start ??= now;
+            while (macro.Next < macro.Events.Length && macro.Events[macro.Next].At <= now - macro.Start.Value)
+            {
+                var e = macro.Events[macro.Next++];
+                if (e.Down) Press(e.Output);
+                else Release(e.Output);
+            }
+            if (macro.Next == macro.Events.Length) _macros.RemoveAt(i);
+        }
+    }
+
+    /// <summary>A control with its own role in the current layer is not copied by pad → pad.</summary>
+    private bool IsRemapped(PadControl control)
+    {
+        var b = PadBindings[control];
+        return _base.ContainsKey(b) || (_shiftHeld && _shifted.ContainsKey(b)) || b == _shiftSource || _activeSources.ContainsKey(b);
     }
 
     private void Press(Binding target)
@@ -427,6 +480,8 @@ public sealed class RemapEngine
         }
         _targetCounts.Clear();
         _activeSources.Clear();
+        _macros.Clear();
+        _shiftHeld = false;
         _mouseStick.Reset();
         _mouseX = _mouseY = 0;
         _lastCursorTime = null;
@@ -456,11 +511,11 @@ public sealed class RemapEngine
             var p = _physicalState;
             foreach (var control in AllPadControls)
             {
-                if (PadControlInfo.ToButton(control) is { } b && (p.Buttons & b) != 0 && !_remappedPadControls.Contains(control))
+                if (PadControlInfo.ToButton(control) is { } b && (p.Buttons & b) != 0 && !IsRemapped(control))
                     buttons |= b;
             }
-            if (!_remappedPadControls.Contains(PadControl.LeftTrigger)) lt = Math.Max(lt, p.LeftTrigger);
-            if (!_remappedPadControls.Contains(PadControl.RightTrigger)) rt = Math.Max(rt, p.RightTrigger);
+            if (!IsRemapped(PadControl.LeftTrigger)) lt = Math.Max(lt, p.LeftTrigger);
+            if (!IsRemapped(PadControl.RightTrigger)) rt = Math.Max(rt, p.RightTrigger);
             if (!StickRemapped(StickSide.Left))
             {
                 lx += p.LeftX / 32767.0;
@@ -485,7 +540,10 @@ public sealed class RemapEngine
         _virtual = new GamepadState(buttons, lt, rt, ToAxis(lx), ToAxis(ly), ToAxis(rx), ToAxis(ry));
     }
 
-    private bool StickRemapped(StickSide side) => side == StickSide.Left ? _leftStickRemapped : _rightStickRemapped;
+    // a stick stops being copied as soon as one of its directions is remapped
+    private bool StickRemapped(StickSide side) =>
+        IsRemapped(PadControlInfo.StickControl(side, StickDirection.Up)) || IsRemapped(PadControlInfo.StickControl(side, StickDirection.Left)) ||
+        IsRemapped(PadControlInfo.StickControl(side, StickDirection.Down)) || IsRemapped(PadControlInfo.StickControl(side, StickDirection.Right));
 
     private (double X, double Y) DigitalStick(PadControl left, PadControl right, PadControl down, PadControl up)
     {
@@ -505,12 +563,14 @@ public sealed class RemapEngine
         return (short)Math.Round(v * 32767);
     }
 
-    private static Dictionary<Binding, Binding[]> BuildIndex(Profile? profile)
+    private static Dictionary<Binding, LayerAction> BuildIndex(Profile? profile, bool shifted)
     {
         if (profile is null) return new();
         return profile.Mappings
-            .Where(m => m.Source.IsValid && m.Target.IsValid)
+            .Where(m => m.Shifted == shifted && m.Source.IsValid && m.Target.IsValid)
             .GroupBy(m => m.Source.Normalize())
-            .ToDictionary(g => g.Key, g => g.Select(m => m.Target.Normalize()).Distinct().ToArray());
+            .ToDictionary(g => g.Key, g => new LayerAction(
+                g.Where(m => m.Macro is null).Select(m => m.Target.Normalize()).Distinct().ToArray(),
+                g.Where(m => m.Macro is not null).Select(m => MacroTimeline.Build(m.Macro!)).ToArray()));
     }
 }

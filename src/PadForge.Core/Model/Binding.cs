@@ -64,10 +64,35 @@ public sealed record Binding
     };
 }
 
+/// <summary>One step of a macro: press <see cref="Output"/>, hold it, release it, wait.</summary>
+public sealed record MacroStep
+{
+    public const int MaxSteps = 50;
+    public const int MinHoldMs = 10, MaxMs = 5000;
+
+    public Binding Output { get; init; } = Binding.OfKey(VirtualKey.E);
+    public int HoldMs { get; init; } = 50;
+    public int PauseMs { get; init; } = 50;
+
+    /// <summary>Keep this output held while the next step runs (Ctrl + C…).</summary>
+    public bool WithNext { get; init; }
+}
+
 public sealed class Mapping
 {
     public Binding Source { get; set; } = Binding.OfKey(VirtualKey.Space);
     public Binding Target { get; set; } = Binding.OfPad(PadControl.A);
+
+    /// <summary>Only applies while the profile's Shift input is held.</summary>
+    public bool Shifted { get; set; }
+
+    /// <summary>When set, the input plays these steps once instead of holding <see cref="Target"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<MacroStep>? Macro { get; set; }
+
+    /// <summary>Everything this mapping can emit.</summary>
+    [JsonIgnore]
+    public IEnumerable<Binding> Outputs => Macro?.Select(s => s.Output) ?? new[] { Target };
 
     public Mapping() { }
 
@@ -77,5 +102,5 @@ public sealed class Mapping
         Target = target;
     }
 
-    public Mapping Clone() => new(Source, Target);
+    public Mapping Clone() => new(Source, Target) { Shifted = Shifted, Macro = Macro?.ToList() };
 }

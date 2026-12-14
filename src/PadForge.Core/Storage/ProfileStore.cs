@@ -47,8 +47,22 @@ public static class PadForgeJson
         profile.Description ??= "";
         profile.Mappings = (profile.Mappings ?? new())
             .Where(m => m?.Source is not null && m.Target is not null && m.Source.IsValid && m.Target.IsValid)
-            .Select(m => new Mapping(m.Source.Normalize(), m.Target.Normalize()))
+            .Select(m => new Mapping(m.Source.Normalize(), m.Target.Normalize())
+            {
+                Shifted = m.Shifted,
+                Macro = m.Macro?
+                    .Where(s => s?.Output is { IsValid: true })
+                    .Take(MacroStep.MaxSteps)
+                    .Select(s => s with
+                    {
+                        Output = s.Output.Normalize(),
+                        HoldMs = Math.Clamp(s.HoldMs, MacroStep.MinHoldMs, MacroStep.MaxMs),
+                        PauseMs = Math.Clamp(s.PauseMs, 0, MacroStep.MaxMs),
+                    })
+                    .ToList(),
+            })
             .ToList();
+        profile.Shift = profile.Shift is { IsValid: true } shift ? shift.Normalize() : null;
         profile.MouseStick ??= new MouseStickSettings();
         profile.Blocking ??= new BlockingSettings();
         profile.PadMouse ??= new PadMouseSettings();

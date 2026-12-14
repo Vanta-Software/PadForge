@@ -88,6 +88,46 @@ public static class BindingOptions
     };
 }
 
+/// <summary>One step of a macro, edited under its mapping.</summary>
+public sealed class MacroStepViewModel : ObservableObject
+{
+    private readonly ProfileViewModel _owner;
+    private MacroStep _step;
+
+    public MacroStepViewModel(ProfileViewModel owner, MacroStep step, Action<MacroStepViewModel> remove)
+    {
+        _owner = owner;
+        _step = step;
+        RemoveCommand = new RelayCommand(() => remove(this));
+    }
+
+    public ICommand RemoveCommand { get; }
+
+    public Binding Output
+    {
+        get => _step.Output;
+        set
+        {
+            if (value is null) return; // ComboBox sends null while switching lists
+            Set(_step with { Output = value.Normalize() });
+        }
+    }
+
+    public int HoldMs { get => _step.HoldMs; set => Set(_step with { HoldMs = Math.Clamp(value, MacroStep.MinHoldMs, MacroStep.MaxMs) }); }
+    public int PauseMs { get => _step.PauseMs; set => Set(_step with { PauseMs = Math.Clamp(value, 0, MacroStep.MaxMs) }); }
+    public bool WithNext { get => _step.WithNext; set => Set(_step with { WithNext = value }); }
+
+    public MacroStep ToModel() => _step;
+
+    private void Set(MacroStep step, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    {
+        var changed = step != _step;
+        _step = step;
+        OnPropertyChanged(name); // also shows the clamped value
+        if (changed) _owner.NotifyChanged();
+    }
+}
+
 /// <summary>One mapping of the profile (source → target).</summary>
 public sealed class MappingViewModel : ObservableObject
 {
@@ -101,6 +141,37 @@ public sealed class MappingViewModel : ObservableObject
         _owner = owner;
         _source = mapping.Source.Normalize();
         _target = mapping.Target.Normalize();
+        Shifted = mapping.Shifted;
+        _isMacro = mapping.Macro is not null;
+        foreach (var step in mapping.Macro ?? new()) Steps.Add(Wrap(step));
+        AddStepCommand = new RelayCommand(
+            () => { Steps.Add(Wrap(new MacroStep { Output = _target })); _owner.NotifyChanged(); },
+            () => Steps.Count < MacroStep.MaxSteps);
+        ToggleMacroCommand = new RelayCommand(ToggleMacro);
+    }
+
+    /// <summary>Belongs to the Shift layer.</summary>
+    public bool Shifted { get; }
+
+    private bool _isMacro;
+    public bool IsMacro => _isMacro;
+    public ObservableCollection<MacroStepViewModel> Steps { get; } = new();
+    public ICommand AddStepCommand { get; }
+    public ICommand ToggleMacroCommand { get; }
+
+    public IEnumerable<Binding> Outputs => ToModel().Outputs;
+
+    private MacroStepViewModel Wrap(MacroStep step) => new(_owner, step, s => { Steps.Remove(s); _owner.NotifyChanged(); });
+
+    private void ToggleMacro()
+    {
+        if (_isMacro && Steps.Count > 1 && System.Windows.MessageBox.Show($"Supprimer les {Steps.Count} étapes de cette macro ?", "PadForge",
+                System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question) != System.Windows.MessageBoxResult.Yes) return;
+        _isMacro = !_isMacro;
+        Steps.Clear();
+        if (_isMacro) Steps.Add(Wrap(new MacroStep { Output = _target }));
+        OnPropertyChanged(nameof(IsMacro));
+        _owner.NotifyChanged();
     }
 
     public Binding Source
@@ -150,7 +221,11 @@ public sealed class MappingViewModel : ObservableObject
         set => SetField(ref _isCapturing, value);
     }
 
-    public Mapping ToModel() => new(_source, _target);
+    public Mapping ToModel() => new(_source, _target)
+    {
+        Shifted = Shifted,
+        Macro = _isMacro ? Steps.Select(s => s.ToModel()).ToList() : null,
+    };
 }
 
 public sealed class ProfileViewModel : ObservableObject
@@ -193,12 +268,25 @@ public sealed class ProfileViewModel : ObservableObject
     }
 
     /// <summary>Drives the list icon: gamepad for profiles that emulate a pad, screen otherwise.</summary>
-    public bool UsesVirtualPad => MouseStickEnabled || PadToPadEnabled || Mappings.Any(m => m.Target.Type == BindingType.Pad);
+    public bool UsesVirtualPad => MouseStickEnabled || PadToPadEnabled || Mappings.Any(m => m.Outputs.Any(o => o.Type == BindingType.Pad));
 
     /// <summary>Physical pad copied onto the virtual pad (pad → pad).</summary>
     public bool PadToPadEnabled { get => _profile.PadToPad.Enabled; set => SetSetting(_profile.PadToPad.Enabled, value, v => _profile.PadToPad.Enabled = v); }
 
     public ObservableCollection<MappingViewModel> Mappings { get; }
+
+    /// <summary>Input that switches to the Shift layer while held, or null.</summary>
+    public Binding? Shift
+    {
+        get => _profile.Shift;
+        set
+        {
+            if (_profile.Shift == value) return;
+            _profile.Shift = value;
+            OnPropertyChanged();
+            NotifyChanged();
+        }
+    }
 
     public IReadOnlyList<StickOption> Sticks => BindingOptions.Sticks;
 

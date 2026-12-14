@@ -36,6 +36,11 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
+        <Style x:Key="SettingLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+
         <Style x:Key="RowBorder" TargetType="Border">
             <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
             <Setter Property="BorderThickness" Value="0,1,0,0" />
@@ -215,7 +220,8 @@
         <!-- Row: single mapping -->
         <DataTemplate DataType="{x:Type vm:BindingRow}">
             <Border Style="{StaticResource RowBorder}">
-                <Grid>
+              <StackPanel>
+                <Grid MinHeight="71">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
@@ -240,12 +246,45 @@
                         </Grid>
                     </Button>
                     <Border Grid.Column="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0">
-                        <ComboBox ItemsSource="{Binding Outputs}" DisplayMemberPath="Label" SelectedValuePath="Value"
-                                  SelectedValue="{Binding Mapping.Target}" FontSize="19" Margin="14,0,8,0" VerticalAlignment="Center"
-                                  IsTextSearchEnabled="True" />
+                        <DockPanel Margin="14,0,8,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Macro" Command="{Binding Mapping.ToggleMacroCommand}"
+                                    FontSize="13" Padding="10,4" Margin="8,0,0,0" VerticalAlignment="Center"
+                                    ToolTip="Jouer une suite de touches à la place (ou revenir à une sortie simple)" />
+                            <Grid>
+                                <ComboBox x:Name="Output" ItemsSource="{Binding Outputs}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding Mapping.Target}" FontSize="19" VerticalAlignment="Center"
+                                          IsTextSearchEnabled="True" />
+                                <TextBlock x:Name="MacroTitle" Text="Macro" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"
+                                           Margin="8,0,0,0" Visibility="Collapsed" />
+                            </Grid>
+                        </DockPanel>
                     </Border>
                     <Button Grid.Column="2" Style="{StaticResource RemoveButton}" Command="{Binding RemoveCommand}" />
                 </Grid>
+
+                <StackPanel x:Name="MacroEditor" Margin="20,0,12,12" Visibility="Collapsed">
+                    <ItemsControl ItemsSource="{Binding Mapping.Steps}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <ComboBox ItemsSource="{Binding DataContext.Outputs, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                              DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Output}"
+                                              Width="210" FontSize="15" VerticalAlignment="Center" IsTextSearchEnabled="True" />
+                                    <TextBlock Text="Durée" Style="{StaticResource SettingLabel}" Margin="12,0,6,0" />
+                                    <TextBox Text="{Binding HoldMs, UpdateSourceTrigger=LostFocus}" Width="60" VerticalAlignment="Center" ToolTip="Temps d'appui en millisecondes" />
+                                    <TextBlock Text="Pause" Style="{StaticResource SettingLabel}" Margin="12,0,6,0" />
+                                    <TextBox Text="{Binding PauseMs, UpdateSourceTrigger=LostFocus}" Width="60" VerticalAlignment="Center" ToolTip="Attente après l'étape, en millisecondes" />
+                                    <CheckBox Content="Avec la suivante" IsChecked="{Binding WithNext}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                              ToolTip="Garde cet appui pendant l'étape suivante (ex. Ctrl + C)" />
+                                    <Button Style="{StaticResource RemoveButton}" Command="{Binding RemoveCommand}" ToolTip="Supprimer cette étape" Margin="8,0,0,0" />
+                                </WrapPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Style="{StaticResource GhostButton}" Content="+ Étape" Command="{Binding Mapping.AddStepCommand}"
+                            HorizontalAlignment="Left" FontSize="14" Padding="12,4" />
+                </StackPanel>
+              </StackPanel>
             </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Mapping.SourceKind}" Value="Key">
@@ -263,6 +302,11 @@
                 <DataTrigger Binding="{Binding Mapping.SourceKind}" Value="Mouse">
                     <Setter TargetName="MouseCell" Property="Visibility" Value="Visible" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Mapping.IsMacro}" Value="True">
+                    <Setter TargetName="Output" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="MacroTitle" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="MacroEditor" Property="Visibility" Value="Visible" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Mapping.IsCapturing}" Value="True">
                     <Setter TargetName="KeyCap" Property="Visibility" Value="Collapsed" />
                     <Setter TargetName="MouseCell" Property="Visibility" Value="Collapsed" />
@@ -272,10 +316,6 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
-        <Style x:Key="SettingLabel" TargetType="TextBlock">
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="FontSize" Value="14" />
-        </Style>
     </Window.Resources>
 
     <Grid x:Name="Root">
@@ -468,6 +508,25 @@
                             <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsPadToPadMode}" Content="Manette → Manette" />
                         </StackPanel>
                     </Border>
+
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                        <TextBlock Text="Shift" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0,12,0" />
+                        <Button Style="{StaticResource GhostButton}" Content="{Binding ShiftLabel}" Command="{Binding ChooseShiftCommand}"
+                                FontSize="15" Padding="14,6" VerticalAlignment="Center"
+                                ToolTip="Tant que ce bouton est maintenu, les liaisons de la couche Shift remplacent les liaisons normales" />
+                        <Button Style="{StaticResource RemoveButton}" Command="{Binding ClearShiftCommand}" ToolTip="Retirer le bouton Shift"
+                                Visibility="{Binding HasShift, Converter={StaticResource BoolToVisibility}}" />
+                        <Border Style="{StaticResource Glass}" Padding="4" CornerRadius="14" Margin="18,0,0,0"
+                                Visibility="{Binding HasShift, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton Style="{StaticResource SegmentButton}" GroupName="layer" IsChecked="{Binding IsBaseLayer}" Content="Couche normale" />
+                                <RadioButton Style="{StaticResource SegmentButton}" GroupName="layer" IsChecked="{Binding IsShiftLayer}" Content="Couche Shift" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource MutedText}" FontSize="13" Width="520" TextWrapping="Wrap" Margin="4,8,0,0"
+                                   Text="Couche Shift : une entrée absente d'ici garde sa liaison normale."
+                                   Visibility="{Binding ShiftLayer, Converter={StaticResource BoolToVisibility}}" />
+                    </WrapPanel>
 
                     <Border Style="{StaticResource Glass}" Padding="14">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">

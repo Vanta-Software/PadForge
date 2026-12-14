@@ -90,6 +90,9 @@ public sealed class Profile
     public string Name { get; set; } = "Nouveau profil";
     public string Description { get; set; } = "";
     public List<Mapping> Mappings { get; set; } = new();
+
+    /// <summary>Input that, while held, switches to the <see cref="Mapping.Shifted"/> mappings. Null = no Shift layer.</summary>
+    public Binding? Shift { get; set; }
     public MouseStickSettings MouseStick { get; set; } = new();
     public BlockingSettings Blocking { get; set; } = new();
 
@@ -112,7 +115,7 @@ public sealed class Profile
     public string? PhysicalPadName { get; set; }
     /// <summary>True when the profile needs the virtual pad (any pad target or the mouse stick).</summary>
     public bool UsesVirtualPad =>
-        MouseStick.Enabled || PadToPad.Enabled || Mappings.Any(m => m.Target.Type == BindingType.Pad);
+        MouseStick.Enabled || PadToPad.Enabled || Mappings.Any(m => m.Outputs.Any(o => o.Type == BindingType.Pad));
 
     public Profile Clone(bool newIdentity = false) => new()
     {
@@ -121,6 +124,7 @@ public sealed class Profile
         Name = Name,
         Description = Description,
         Mappings = Mappings.Select(m => m.Clone()).ToList(),
+        Shift = Shift,
         MouseStick = MouseStick.Clone(),
         Blocking = Blocking.Clone(),
         PadMouse = PadMouse.Clone(),

@@ -102,6 +102,14 @@ internal static class SdlNative
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern short SDL_GetGamepadAxis(IntPtr gamepad, int axis);
 
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_RumbleGamepad(IntPtr gamepad, ushort low, ushort high, uint durationMs);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_RumbleJoystick(IntPtr joystick, ushort low, ushort high, uint durationMs);
+
     // ---- raw joysticks (devices SDL has no mapping for)
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr SDL_OpenJoystick(uint id);

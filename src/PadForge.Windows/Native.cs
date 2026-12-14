@@ -29,6 +29,16 @@ internal static unsafe class Native
     [DllImport("xinput1_4.dll")]
     public static extern uint XInputGetState(uint dwUserIndex, out XINPUT_STATE pState);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XINPUT_VIBRATION
+    {
+        public ushort wLeftMotorSpeed;
+        public ushort wRightMotorSpeed;
+    }
+
+    [DllImport("xinput1_4.dll")]
+    public static extern uint XInputSetState(uint dwUserIndex, ref XINPUT_VIBRATION pVibration);
+
     // ---------------------------------------------------------------- SendInput
     public const uint INPUT_MOUSE = 0;
     public const uint INPUT_KEYBOARD = 1;

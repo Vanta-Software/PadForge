@@ -53,6 +53,10 @@ public sealed class RemapHost : IDisposable
     private GamepadState _lastSubmitted;
     private TimeSpan _lastSubmitTime;
     private int _lastPhysicalCount;
+    private static readonly TimeSpan RumbleRefresh = TimeSpan.FromMilliseconds(500);
+    private readonly HashSet<string> _rumbling = new();
+    private (byte Large, byte Small) _rumble;
+    private TimeSpan _rumbleSent;
 
     private readonly object _statusGate = new();
     private VirtualPadStatus _padStatus = VirtualPadStatus.NotNeeded;
@@ -143,6 +147,7 @@ public sealed class RemapHost : IDisposable
         }
         finally
         {
+            StopRumble(); // XInput motors would keep running after we exit
             _sdl.Dispose();
             Native.timeEndPeriod(1);
         }
@@ -171,6 +176,8 @@ public sealed class RemapHost : IDisposable
             _lastSubmitTime = now;
         }
 
+        ForwardRumble(now, physical);
+
         lock (_statusGate)
         {
             _physical = physical;
@@ -183,6 +190,39 @@ public sealed class RemapHost : IDisposable
             _lastPhysicalCount = physical.ConnectedCount;
             PhysicalPadsChanged?.Invoke();
         }
+    }
+
+    /// <summary>Sends the game's vibration to the physical pads read by the profile.</summary>
+    private void ForwardRumble(TimeSpan now, PhysicalPadsSnapshot physical)
+    {
+        var rumble = _pad is { IsConnected: true } pad && Engine.IsRunning ? pad.Rumble : default;
+        if (rumble == default)
+        {
+            StopRumble();
+            return;
+        }
+        if (rumble == _rumble && now - _rumbleSent < RumbleRefresh) return;
+        var keys = physical.Pads.Select(p => p.Key)
+            .Where(k => physical.SelectedKey is null || k == physical.SelectedKey).ToHashSet();
+        foreach (var key in _rumbling.Where(k => !keys.Contains(k))) Rumble(key, default);
+        _rumbling.Clear();
+        _rumbling.UnionWith(keys);
+        foreach (var key in keys) Rumble(key, rumble);
+        _rumble = rumble;
+        _rumbleSent = now;
+    }
+
+    private void StopRumble()
+    {
+        foreach (var key in _rumbling) Rumble(key, default);
+        _rumbling.Clear();
+        _rumble = default;
+    }
+
+    private void Rumble(string key, (byte Large, byte Small) value)
+    {
+        _xinput.Rumble(key, value.Large, value.Small);
+        _sdl.Rumble(key, value.Large, value.Small);
     }
 
     /// <summary>
