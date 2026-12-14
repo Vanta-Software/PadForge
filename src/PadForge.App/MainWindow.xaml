@@ -286,8 +286,13 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button Style="{StaticResource GhostButton}" Content="+ Étape" Command="{Binding Mapping.AddStepCommand}"
-                            HorizontalAlignment="Left" FontSize="14" Padding="12,4" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource GhostButton}" Content="+ Étape" Command="{Binding Mapping.AddStepCommand}"
+                                FontSize="14" Padding="12,4" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource GhostButton}" Content="● Enregistrer" FontSize="14" Padding="12,4"
+                                Command="{Binding DataContext.RecordMacroCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding Mapping}" ToolTip="Jouez la suite de touches, puis Échap : elle remplace les étapes" />
+                    </StackPanel>
                 </StackPanel>
               </StackPanel>
             </Border>
@@ -516,7 +521,7 @@
                         <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsPadMode}" Content="Manette → Clavier" />
                         <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsPadToPadMode}" Content="Manette → Manette" />
                         <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsMacroMode}" Content="Macros clavier" />
-                        <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsColorMode}" Content="Couleur et gâchettes" />
+                        <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsColorMode}" Content="Options manette" />
                     </WrapPanel>
                 </Border>
 
@@ -740,6 +745,22 @@
                         Visibility="{Binding IsColorMode, Converter={StaticResource BoolToVisibility}}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
+                            <TextBlock Text="Visée au gyroscope (DualSense, DualShock 4, Switch Pro)" FontSize="21" FontWeight="SemiBold" />
+                            <TextBlock Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,0,8" TextWrapping="Wrap"
+                                       Text="Bougez la manette et la souris suit, dans les jeux qui acceptent la souris. Certains jeux n'acceptent pas la souris et la manette en même temps." />
+                            <TextBlock Text="{Binding GyroText}" Style="{StaticResource MutedText}" FontSize="13" Margin="0,0,0,6" />
+                            <CheckBox Content="Activée pour ce profil" IsChecked="{Binding Selected.GyroEnabled}" />
+                            <StackPanel IsEnabled="{Binding Selected.GyroEnabled}" Margin="0,8,0,18">
+                                <ComboBox ItemsSource="{x:Static vm:ProfileViewModel.GyroAims}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding Selected.GyroAim}" FontSize="15" Width="320" HorizontalAlignment="Left" />
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Sensibilité" Style="{StaticResource SettingLabel}" Margin="0,0,10,0" />
+                                    <Slider Width="260" Minimum="2" Maximum="50" SmallChange="1" LargeChange="5" VerticalAlignment="Center" Value="{Binding Selected.GyroSensitivity}" />
+                                    <TextBlock Text="{Binding Selected.GyroSensitivity, StringFormat={}{0:0}}" Style="{StaticResource SettingLabel}" Margin="10,0,0,0" />
+                                </StackPanel>
+                                <CheckBox Content="Inverser l'axe vertical" IsChecked="{Binding Selected.GyroInvertY}" Margin="0,6,0,0" />
+                            </StackPanel>
+
                             <TextBlock Text="Couleur de la barre lumineuse (DualSense, DualShock 4)" FontSize="21" FontWeight="SemiBold" />
                             <TextBlock Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,0,12" TextWrapping="Wrap"
                                        Text="La couleur est enregistrée dans le profil et s'applique à la manette réelle tant que ce profil est sélectionné." />
@@ -969,7 +990,8 @@
                                         </Button.Style>
                                     </Button>
                                 </StackPanel>
-                                <CheckBox Content="Démarrer avec le remappage suspendu" IsChecked="{Binding StartSuspended}" Margin="0,12,0,26" />
+                                <CheckBox Content="Démarrer avec le remappage suspendu" IsChecked="{Binding StartSuspended}" Margin="0,12,0,0" />
+                                <CheckBox Content="Changer de profil à la manette : Back / Create / − maintenu, puis croix gauche ou droite" IsChecked="{Binding PadProfileSwitch}" Margin="0,8,0,26" />
 
                                 <TextBlock Text="Animations" Style="{StaticResource SectionText}" />
                                 <TextBlock Style="{StaticResource MutedText}" FontSize="14" Margin="0,0,0,6"

@@ -62,6 +62,7 @@ public sealed class RemapHost : IDisposable
     private (byte Large, byte Small) _rumble;
     private TimeSpan _rumbleSent;
     private volatile string? _lightColor;
+    private volatile bool _wantGyro;
     private volatile int _triggerMode; // TriggerMode
     private (byte[]? Left, byte[]? Right) _triggers; // last sent
     private readonly HashSet<string> _triggered = new();
@@ -136,6 +137,7 @@ public sealed class RemapHost : IDisposable
         }
         _physicalKey = profile?.PhysicalPad;
         _lightColor = profile?.LightColor;
+        _wantGyro = profile?.Gyro.Enabled == true;
         _triggerMode = (int)(profile?.Triggers ?? TriggerMode.Off);
         var type = (int)(profile?.VirtualPad ?? VirtualPadType.Xbox360);
         if (type != _virtualType)
@@ -195,9 +197,19 @@ public sealed class RemapHost : IDisposable
         var padSlot = _pad?.UserIndex;
         _padsBuffer.Clear();
         _xinput.Poll(now, slot => IsVirtualSlot(slot, padSlot), _padsBuffer);
+        _sdl.GyroEnabled = _wantGyro;
         _sdl.Poll(now, _padsBuffer);
         var physical = new PhysicalPadsSnapshot(_padsBuffer.ToArray(), _physicalKey);
         Engine.OnPhysicalPad(physical.Merged);
+        float pitch = 0, yaw = 0; // a pad lying still adds nothing
+        for (var i = 0; i < physical.Pads.Count; i++)
+        {
+            var real = physical.Pads[i];
+            if (physical.SelectedKey is not null && real.Key != physical.SelectedKey) continue;
+            pitch += real.Gyro.Pitch;
+            yaw += real.Gyro.Yaw;
+        }
+        Engine.OnGyro(pitch, yaw);
         UpdateHiding(physical, reset);
 
         var state = Engine.Tick(now);

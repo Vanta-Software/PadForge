@@ -72,11 +72,23 @@ public sealed class RemapEngine
     private double _cursorRemX, _cursorRemY;
 
     private Action<Binding>? _capture;
+    private (Action<Binding, bool> Input, Action Stop)? _recording;
+
+    // Back + D-pad left / right changes profile
+    private PadButtons _lastArrows, _swallowed;
+    private double _gyroPitch, _gyroYaw; // rad/s
+    private const double GyroNoise = 0.03; // rad/s: a pad lying still is never exactly at zero
 
     public RemapEngine(IOutputInjector output) => _output = output;
 
     /// <summary>Set by the host to tick at once instead of at its next period. Called under the engine lock: only signal.</summary>
     public Action? InputChanged { get; set; }
+
+    /// <summary>Whether Back + D-pad left / right asks for the previous / next profile.</summary>
+    public bool PadProfileSwitch { get; set; }
+
+    /// <summary>Raised (outside the internal lock) with -1 or +1.</summary>
+    public event Action<int>? ProfileStepRequested;
 
     /// <summary>Raised (outside the internal lock) when remapping is suspended or resumed.</summary>
     public event Action<bool>? SuspendedChanged;
@@ -104,7 +116,7 @@ public sealed class RemapEngine
     /// <summary>True when a physical stick moves the cursor (our own injected motion must then be ignored).</summary>
     public bool UsesPadMouse
     {
-        get { lock (_gate) return Running && _profile!.PadMouse.Enabled; }
+        get { lock (_gate) return Running && (_profile!.PadMouse.Enabled || _profile.Gyro.Enabled); }
     }
 
     private bool Running => _profile is not null && !_suspended;
@@ -165,7 +177,26 @@ public sealed class RemapEngine
 
     public void CancelCapture()
     {
-        lock (_gate) _capture = null;
+        lock (_gate)
+        {
+            _capture = null;
+            _recording = null;
+        }
+    }
+
+    /// <summary>
+    /// Until <see cref="CancelCapture"/>, every key, mouse button and pad button pressed is consumed and reported
+    /// to <paramref name="input"/> (true = pressed). Escape calls <paramref name="stop"/>.
+    /// </summary>
+    public void BeginRecording(Action<Binding, bool> input, Action stop)
+    {
+        lock (_gate) _recording = (input, stop);
+    }
+
+    /// <summary>Latest gyroscope rates of the physical pad, in radians per second.</summary>
+    public void OnGyro(double pitch, double yaw)
+    {
+        lock (_gate) (_gyroPitch, _gyroYaw) = (pitch, yaw);
     }
 
     // ------------------------------------------------------------------ physical inputs
@@ -205,6 +236,17 @@ public sealed class RemapEngine
         }
 
         var source = Binding.OfKey(key);
+        if (_recording is { } recording)
+        {
+            if (down)
+            {
+                if (isRepeat) return _blockedKeys.Contains(key);
+                _blockedKeys.Add(key);
+                after = key == VirtualKey.Escape ? recording.Stop : () => recording.Input(source, true);
+                return true;
+            }
+            if (key != VirtualKey.Escape) after = () => recording.Input(source, false);
+        }
         if (down && !isRepeat && TryCapture(source, ref after))
         {
             _blockedKeys.Add(key);
@@ -238,7 +280,16 @@ public sealed class RemapEngine
         lock (_gate)
         {
             var source = Binding.OfMouse(button);
-            if (down && TryCapture(source, ref after))
+            if (_recording is { } recording)
+            {
+                after = () => recording.Input(source, down);
+            }
+            if (_recording is not null && down)
+            {
+                _blockedMouse.Add(button);
+                block = true;
+            }
+            else if (down && TryCapture(source, ref after))
             {
                 _blockedMouse.Add(button);
                 block = true;
@@ -290,6 +341,20 @@ public sealed class RemapEngine
                 var (rx, ry) = Deadzone(raw.RightX, raw.RightY, _profile.RightDeadzone);
                 state = raw with { LeftX = lx, LeftY = ly, RightX = rx, RightY = ry };
             }
+            if (PadProfileSwitch)
+            {
+                var arrows = raw.Buttons & (PadButtons.DPadLeft | PadButtons.DPadRight);
+                var pressed = arrows & ~_lastArrows;
+                _lastArrows = arrows;
+                _swallowed &= arrows; // until released
+                if (pressed != 0 && (raw.Buttons & PadButtons.Back) != 0 && _recording is null)
+                {
+                    _swallowed |= pressed; // neither the game nor the mappings see this arrow
+                    var step = (pressed & PadButtons.DPadRight) != 0 ? 1 : -1;
+                    after = () => ProfileStepRequested?.Invoke(step);
+                }
+                state = state with { Buttons = state.Buttons & ~_swallowed };
+            }
             _physicalState = state;
             _padLX = state.LeftX; _padLY = state.LeftY;
             _padRX = state.RightX; _padRY = state.RightY;
@@ -303,12 +368,14 @@ public sealed class RemapEngine
                 if (active)
                 {
                     _physicalPadActive.Add(control);
+                    if (Record(control, true, ref after)) continue;
                     if (TryCapture(source, ref after)) continue;
                     if (Running) HandleSource(source, true);
                 }
                 else
                 {
                     _physicalPadActive.Remove(control);
+                    Record(control, false, ref after);
                     HandleSource(source, false);
                 }
             }
@@ -337,10 +404,10 @@ public sealed class RemapEngine
         }
     }
 
-    /// <summary>Physical stick → relative cursor motion, sent at most every <see cref="CursorInterval"/>.</summary>
+    /// <summary>Physical stick and gyroscope → relative cursor motion, sent at most every <see cref="CursorInterval"/>.</summary>
     private void MoveCursorLocked(TimeSpan now)
     {
-        if (!Running || !_profile!.PadMouse.Enabled)
+        if (!Running || !(_profile!.PadMouse.Enabled || _profile.Gyro.Enabled))
         {
             _lastCursorTime = null;
             _cursorRemX = _cursorRemY = 0;
@@ -356,23 +423,17 @@ public sealed class RemapEngine
         _lastCursorTime = now;
         var dt = Math.Min(elapsed.TotalSeconds, 0.05);
 
-        var settings = _profile.PadMouse;
-        var (sx, sy) = settings.Stick == StickSide.Left ? (_padLX, _padLY) : (_padRX, _padRY);
-        var x = sx / 32767.0;
-        var y = sy / 32767.0;
-        var magnitude = Math.Min(1.0, Math.Sqrt(x * x + y * y));
-        var deadzone = Math.Clamp(settings.Deadzone, 0, 0.6);
-        if (magnitude <= deadzone)
+        var (mx, my) = StickMotion(dt);
+        var (gx, gy) = GyroMotion(dt);
+        mx += gx;
+        my += gy;
+        if (mx == 0 && my == 0)
         {
             _cursorRemX = _cursorRemY = 0;
             return;
         }
-
-        var scaled = Math.Pow((magnitude - deadzone) / (1 - deadzone), Math.Clamp(settings.Curve, 1, 3));
-        var distance = Math.Clamp(settings.Speed, 100, 5000) * scaled * dt;
-        // stick up is positive, screen up is negative
-        _cursorRemX += distance * x / magnitude;
-        _cursorRemY += distance * (settings.InvertY ? y : -y) / magnitude;
+        _cursorRemX += mx;
+        _cursorRemY += my;
 
         var dx = (int)Math.Truncate(_cursorRemX);
         var dy = (int)Math.Truncate(_cursorRemY);
@@ -381,7 +442,44 @@ public sealed class RemapEngine
         if (dx != 0 || dy != 0) _output.MouseMove(dx, dy);
     }
 
+    private (double X, double Y) StickMotion(double dt)
+    {
+        var settings = _profile!.PadMouse;
+        if (!settings.Enabled) return default;
+        var (sx, sy) = settings.Stick == StickSide.Left ? (_padLX, _padLY) : (_padRX, _padRY);
+        var x = sx / 32767.0;
+        var y = sy / 32767.0;
+        var magnitude = Math.Min(1.0, Math.Sqrt(x * x + y * y));
+        var deadzone = Math.Clamp(settings.Deadzone, 0, 0.6);
+        if (magnitude <= deadzone) return default;
+
+        var scaled = Math.Pow((magnitude - deadzone) / (1 - deadzone), Math.Clamp(settings.Curve, 1, 3));
+        var distance = Math.Clamp(settings.Speed, 100, 5000) * scaled * dt;
+        // stick up is positive, screen up is negative
+        return (distance * x / magnitude, distance * (settings.InvertY ? y : -y) / magnitude);
+    }
+
+    private (double X, double Y) GyroMotion(double dt)
+    {
+        var settings = _profile!.Gyro;
+        if (!settings.Enabled || (settings.HoldControl is { } hold && !_physicalPadActive.Contains(hold))) return default;
+        var speed = Math.Sqrt(_gyroPitch * _gyroPitch + _gyroYaw * _gyroYaw);
+        if (speed <= GyroNoise) return default;
+        var pixels = settings.Sensitivity * (180 / Math.PI) * dt * (speed - GyroNoise) / speed;
+        // turning left and tilting up are positive; screen right and down are
+        return (-_gyroYaw * pixels, (settings.InvertY ? _gyroPitch : -_gyroPitch) * pixels);
+    }
+
     // ------------------------------------------------------------------ internals
+
+    private bool Record(PadControl control, bool down, ref Action? after)
+    {
+        // sticks drift: they are not recorded
+        if (_recording is not { } recording || control >= PadControl.LeftStickUp) return false;
+        var input = PadBindings[control];
+        after += () => recording.Input(input, down);
+        return true;
+    }
 
     private bool TryCapture(Binding source, ref Action? after)
     {

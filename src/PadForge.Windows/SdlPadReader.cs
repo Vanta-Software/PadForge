@@ -24,6 +24,11 @@ public sealed class SdlPadReader : IDisposable
     /// <summary>Null when SDL is running, otherwise why it is not (missing DLL…).</summary>
     public string? Error { get; private set; } = "SDL n'est pas encore initialisé.";
 
+    /// <summary>Whether the gyroscopes are read (set on the loop thread).</summary>
+    public bool GyroEnabled { get; set; }
+
+    private readonly float[] _rates = new float[3];
+
     public bool Initialize()
     {
         if (_initialized) return true;
@@ -81,7 +86,15 @@ public sealed class SdlPadReader : IDisposable
                 var power = SdlNative.SDL_GetGamepadPowerInfo(d.Handle, out var percent);
                 d.Battery = power is 1 or 3 && percent >= 0 ? new Battery(percent, Charging: power == 3) : null;
             }
-            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state, d.InstancePath, d.ColorCode, d.Battery));
+            var gyro = default((float, float));
+            if (d.HasGyro && d.GyroOn != GyroEnabled)
+            {
+                SdlNative.SDL_SetGamepadSensorEnabled(d.Handle, SdlNative.SensorGyro, GyroEnabled);
+                d.GyroOn = GyroEnabled;
+            }
+            if (d.GyroOn && SdlNative.SDL_GetGamepadSensorData(d.Handle, SdlNative.SensorGyro, _rates, _rates.Length))
+                gyro = (_rates[0], _rates[1]);
+            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state, d.InstancePath, d.ColorCode, d.Battery, d.HasGyro, gyro));
         }
         if (gone is not null)
         {
@@ -173,6 +186,7 @@ public sealed class SdlPadReader : IDisposable
             device.Buttons = SdlNative.SDL_GetNumJoystickButtons(handle);
             device.Hats = SdlNative.SDL_GetNumJoystickHats(handle);
         }
+        device.HasGyro = isGamepad && SdlNative.SDL_GamepadHasSensor(handle, SdlNative.SensorGyro);
         _devices[id] = device;
 
         // DualSense and DualSense Edge
@@ -319,6 +333,8 @@ public sealed class SdlPadReader : IDisposable
         public string? InstancePath { get; init; }
         public volatile string? ColorCode; // filled in the background
         public bool IsDualSense { get; set; }
+        public bool HasGyro { get; set; }
+        public bool GyroOn { get; set; }
         public Battery? Battery { get; set; }
         public TimeSpan NextBattery { get; set; }
         public bool Excluded { get; private init; }

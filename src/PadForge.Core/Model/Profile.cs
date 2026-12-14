@@ -45,6 +45,35 @@ public sealed class PadMouseSettings
     public PadMouseSettings Clone() => (PadMouseSettings)MemberwiseClone();
 }
 
+/// <summary>The controller's gyroscope moves the mouse cursor (DualSense, DualShock 4, Switch Pro).</summary>
+public sealed class GyroSettings
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>Pixels per degree the pad turns.</summary>
+    public double Sensitivity { get; set; } = 15;
+    public const double MinSensitivity = 2, MaxSensitivity = 50;
+
+    /// <summary>What must be held for the gyroscope to aim.</summary>
+    public GyroAim Aim { get; set; } = GyroAim.LeftTrigger;
+
+    public bool InvertY { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PadControl? HoldControl => Aim switch
+    {
+        GyroAim.LeftTrigger => PadControl.LeftTrigger,
+        GyroAim.RightTrigger => PadControl.RightTrigger,
+        GyroAim.LeftShoulder => PadControl.LeftShoulder,
+        GyroAim.RightShoulder => PadControl.RightShoulder,
+        _ => null,
+    };
+
+    public GyroSettings Clone() => (GyroSettings)MemberwiseClone();
+}
+
+public enum GyroAim { LeftTrigger, RightTrigger, LeftShoulder, RightShoulder, Always }
+
 /// <summary>Pad → pad: the physical controller is copied onto the virtual one.</summary>
 public sealed class PadToPadSettings
 {
@@ -104,6 +133,7 @@ public sealed class Profile
     public double LeftDeadzone { get; set; }
     public double RightDeadzone { get; set; }
     public const double MaxDeadzone = 0.4;
+    public GyroSettings Gyro { get; set; } = new();
     public MouseStickSettings MouseStick { get; set; } = new();
     public BlockingSettings Blocking { get; set; } = new();
 
@@ -140,6 +170,7 @@ public sealed class Profile
         Triggers = Triggers,
         LeftDeadzone = LeftDeadzone,
         RightDeadzone = RightDeadzone,
+        Gyro = Gyro.Clone(),
         MouseStick = MouseStick.Clone(),
         Blocking = Blocking.Clone(),
         PadMouse = PadMouse.Clone(),
@@ -190,6 +221,9 @@ public sealed class AppSettings
 
     /// <summary>Start with remapping suspended.</summary>
     public bool StartSuspended { get; set; }
+
+    /// <summary>Back + D-pad left / right on the controller changes profile.</summary>
+    public bool PadProfileSwitch { get; set; } = true;
 
     /// <summary>Version whose "test version" warning has been shown.</summary>
     public string? WarnedVersion { get; set; }

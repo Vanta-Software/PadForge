@@ -184,6 +184,14 @@ public sealed class MappingViewModel : ObservableObject
 
     public IEnumerable<Binding> Outputs => ToModel().Outputs;
 
+    /// <summary>A recording replaces the steps.</summary>
+    public void ReplaceSteps(IEnumerable<MacroStep> steps)
+    {
+        Steps.Clear();
+        foreach (var step in steps) Steps.Add(Wrap(step));
+        _owner.NotifyChanged();
+    }
+
     private MacroStepViewModel Wrap(MacroStep step) => new(_owner, step, s => { Steps.Remove(s); _owner.NotifyChanged(); });
 
     private void ToggleMacro()
@@ -308,6 +316,21 @@ public sealed class ProfileViewModel : ObservableObject
         new Choice(TriggerMode.Heavy, "Résistance forte"),
         new Choice(TriggerMode.Weapon, "Détente d'arme"),
     };
+
+    // ---- gyroscope → mouse
+    public static IReadOnlyList<Choice> GyroAims { get; } = new[]
+    {
+        new Choice(GyroAim.LeftTrigger, "Gâchette gauche maintenue"),
+        new Choice(GyroAim.RightTrigger, "Gâchette droite maintenue"),
+        new Choice(GyroAim.LeftShoulder, "L1 / LB maintenu"),
+        new Choice(GyroAim.RightShoulder, "R1 / RB maintenu"),
+        new Choice(GyroAim.Always, "Toujours"),
+    };
+
+    public bool GyroEnabled { get => _profile.Gyro.Enabled; set => SetSetting(_profile.Gyro.Enabled, value, v => _profile.Gyro.Enabled = v); }
+    public GyroAim GyroAim { get => _profile.Gyro.Aim; set => SetSetting(_profile.Gyro.Aim, value, v => _profile.Gyro.Aim = v); }
+    public double GyroSensitivity { get => _profile.Gyro.Sensitivity; set => SetSetting(_profile.Gyro.Sensitivity, Math.Round(Math.Clamp(value, GyroSettings.MinSensitivity, GyroSettings.MaxSensitivity)), v => _profile.Gyro.Sensitivity = v); }
+    public bool GyroInvertY { get => _profile.Gyro.InvertY; set => SetSetting(_profile.Gyro.InvertY, value, v => _profile.Gyro.InvertY = v); }
 
     public TriggerMode Triggers
     {

@@ -134,6 +134,20 @@ internal static class SdlNative
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern int SDL_GetGamepadPowerInfo(IntPtr gamepad, out int percent);
 
+    public const int SensorGyro = 2;
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_GamepadHasSensor(IntPtr gamepad, int type);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_SetGamepadSensorEnabled(IntPtr gamepad, int type, [MarshalAs(UnmanagedType.U1)] bool enabled);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_GetGamepadSensorData(IntPtr gamepad, int type, [In, Out] float[] data, int count);
+
     // ---- raw joysticks (devices SDL has no mapping for)
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr SDL_OpenJoystick(uint id);

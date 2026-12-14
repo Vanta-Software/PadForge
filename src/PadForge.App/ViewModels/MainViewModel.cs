@@ -69,6 +69,8 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         _host.Engine.SetHotkey(_settings.ToggleHotkey);
         _host.Engine.SuspendedChanged += s => _dispatcher.BeginInvoke(() => IsSuspended = s);
         _host.Engine.SetSuspended(_settings.StartSuspended);
+        _host.Engine.PadProfileSwitch = _settings.PadProfileSwitch;
+        _host.Engine.ProfileStepRequested += step => _dispatcher.BeginInvoke(() => StepProfile(step));
         _isSuspended = _settings.StartSuspended;
 
         _saveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => FlushSaves(), _dispatcher);
@@ -105,6 +107,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         SetLightCommand = new RelayCommand(p => { if (Selected is { } vm) { vm.LightColor = p as string; FlushSaves(); } });
         OpenSettingsCommand = new RelayCommand(() => IsSettingsOpen = true);
         CloseSettingsCommand = new RelayCommand(() => { IsSettingsOpen = false; IsCapturingHotkey = false; });
+        RecordMacroCommand = new RelayCommand(p => { if (p is MappingViewModel m) RecordMacro(m); });
         ToggleAdvancedCommand = new RelayCommand(() => IsAdvancedOpen = !IsAdvancedOpen);
         RetryPadCommand = new RelayCommand(() => _host.RetryVirtualPad());
         ElevateCommand = new RelayCommand(App.RestartAsAdministrator);
@@ -295,6 +298,10 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             : pad.Name;
         if (pad?.Battery is { } battery) RealText += " · " + battery.Text;
 
+        GyroText = pad is null ? "Branchez une manette avec un gyroscope."
+            : pad.HasGyro ? $"Gyroscope détecté sur {pad.Name}."
+            : $"{pad.Name} n'a pas de gyroscope lisible.";
+
         var type = Selected?.VirtualPad ?? VirtualPadType.Xbox360;
         VirtualConnected = _host.PadStatus == VirtualPadStatus.Connected;
         VirtualState = _host.VirtualOutput;
@@ -430,6 +437,22 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     public bool IsAdvancedOpen { get => _isAdvancedOpen; set => SetField(ref _isAdvancedOpen, value); }
     public bool IsCapturingHotkey { get => _isCapturingHotkey; set => SetField(ref _isCapturingHotkey, value); }
 
+    public bool PadProfileSwitch
+    {
+        get => _settings.PadProfileSwitch;
+        set
+        {
+            if (_settings.PadProfileSwitch == value) return;
+            _settings.PadProfileSwitch = value;
+            _host.Engine.PadProfileSwitch = value;
+            SaveSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public string GyroText { get => _gyroText; private set => SetField(ref _gyroText, value); }
+    private string _gyroText = "";
+
     public bool StartSuspended
     {
         get => _settings.StartSuspended;
@@ -523,6 +546,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     public ICommand OpenSettingsCommand { get; }
     public ICommand CloseSettingsCommand { get; }
     public ICommand ToggleAdvancedCommand { get; }
+    public ICommand RecordMacroCommand { get; }
     public ICommand RetryPadCommand { get; }
     public ICommand ElevateCommand { get; }
     public bool NeedsElevation { get => _needsElevation; private set => SetField(ref _needsElevation, value); }
@@ -763,6 +787,41 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     }
 
     // ------------------------------------------------------------------ capture
+
+    /// <summary>Replaces the steps of a macro by what the user plays, until Escape.</summary>
+    private void RecordMacro(MappingViewModel mapping)
+    {
+        CancelCapture();
+        var recorder = new MacroRecorder();
+        var clock = Stopwatch.StartNew();
+        void Finish()
+        {
+            if (_captureTimeout is null) return;
+            _host.Engine.CancelCapture();
+            EndCaptureTimer();
+            var steps = recorder.Build(clock.Elapsed);
+            if (steps.Count > 0) mapping.ReplaceSteps(steps);
+            StatusMessage = steps.Count > 0 ? $"Macro enregistrée : {steps.Count} étape(s)." : "Rien n'a été enregistré : la macro n'a pas changé.";
+        }
+        StatusMessage = "Enregistrement : jouez la macro, puis appuyez sur Échap.";
+        _captureTimeout = new DispatcherTimer(TimeSpan.FromSeconds(30), DispatcherPriority.Normal, (_, _) => Finish(), _dispatcher);
+        _captureTimeout.Start();
+        _host.Engine.BeginRecording(
+            (input, down) =>
+            {
+                var at = clock.Elapsed; // timed here, on the thread that sees the input
+                if (input.Key is { } key && !VirtualKeyInfo.Selectable.Contains(key)) return;
+                _dispatcher.BeginInvoke(() => recorder.Add(input, down, at));
+            },
+            () => _dispatcher.BeginInvoke(Finish));
+    }
+
+    private void StepProfile(int step)
+    {
+        if (Profiles.Count < 2 || Selected is not { } current) return;
+        Selected = Profiles[(Profiles.IndexOf(current) + step + Profiles.Count) % Profiles.Count];
+        StatusMessage = $"Profil « {Selected!.Name} » choisi depuis la manette.";
+    }
 
     private void StartCapture(string prompt, Action? onCancel, Action<Binding> onCaptured)
     {

@@ -17,6 +17,9 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
 - **macros** : une entrée joue une suite de touches, clics ou boutons, avec durée, pause et appuis combinés ;
 - **macros clavier** : un onglet à part, où une touche ou un clic joue une suite de touches, sans manette ;
 - **turbo** : une entrée maintenue répète sa sortie, de 5 à 20 fois par seconde ;
+- **visée au gyroscope** (DualSense, DualShock 4, Switch Pro) : la manette bouge la souris, en maintenant une gâchette ou en permanence ;
+- **profil à la manette** : Back / Create / − maintenu puis croix gauche ou droite ;
+- **enregistrement de macro** : jouez la suite de touches, clics ou boutons, puis Échap ;
 - **couleur** : barre lumineuse DualSense / DualShock 4 par profil ;
 - **zones mortes** : une par stick et par profil, contre un stick qui bouge tout seul ;
 - **batterie** : niveau de la manette sans fil, et notification quand elle est faible ;
