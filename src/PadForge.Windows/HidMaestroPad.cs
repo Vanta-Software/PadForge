@@ -42,6 +42,8 @@ public sealed class HidMaestroPad : IVirtualPad
 
     public (byte[]? Left, byte[]? Right) Triggers => (_leftTrigger, _rightTrigger);
 
+    public void ResetTriggers() => _leftTrigger = _rightTrigger = null;
+
     public void Connect()
     {
         if (_pad is not null) return;

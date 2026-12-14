@@ -121,7 +121,8 @@ public partial class App : Application
         {
             window.Show();
             // once the window is painted; not when Windows starts us hidden
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => MessageBox.Show(window,
+            if (_viewModel.TakeTestWarning())
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => MessageBox.Show(window,
                 "PadForge est une version de test.\n\nCertaines fonctionnalités peuvent ne pas fonctionner et des bugs sont possibles.",
                 "PadForge TEST-VERSION", MessageBoxButton.OK, MessageBoxImage.Warning));
         }

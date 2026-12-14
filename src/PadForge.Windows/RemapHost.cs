@@ -66,6 +66,10 @@ public sealed class RemapHost : IDisposable
     private (byte[]? Left, byte[]? Right) _triggers; // last sent
     private readonly HashSet<string> _triggered = new();
     private TimeSpan _nextTriggers;
+    private Guid? _profileId;
+    private volatile bool _resetGameTriggers;
+    private ProcessWatch? _triggerOwner; // the game that asked for effects
+    private TimeSpan _nextOwnerCheck;
     private readonly HashSet<string> _lowBattery = new();
     private string? _lightSent;
     private TimeSpan _nextLight;
@@ -125,6 +129,11 @@ public sealed class RemapHost : IDisposable
     public void ApplyProfile(Profile? profile)
     {
         Engine.SetProfile(profile);
+        if (profile?.Id != _profileId)
+        {
+            _profileId = profile?.Id;
+            _resetGameTriggers = true; // edits keep the game's effects, another profile does not
+        }
         _physicalKey = profile?.PhysicalPad;
         _lightColor = profile?.LightColor;
         _triggerMode = (int)(profile?.Triggers ?? TriggerMode.Off);
@@ -261,6 +270,7 @@ public sealed class RemapHost : IDisposable
     private void ApplyTriggers(TimeSpan now, PhysicalPadsSnapshot physical)
     {
         var pad = _pad is { IsConnected: true } p ? p : null;
+        ForgetGameTriggers(now, pad);
         var wanted = Engine.IsRunning
             ? TriggerEffects.For((TriggerMode)_triggerMode, pad?.Triggers ?? default, pad?.Rumble ?? default)
             : default;
@@ -280,6 +290,28 @@ public sealed class RemapHost : IDisposable
         }
 
         static bool Same(byte[]? a, byte[]? b) => a == b || (a is not null && b is not null && a.AsSpan().SequenceEqual(b));
+    }
+
+    /// <summary>Releases the effects a game left behind: another profile, or the game has closed.</summary>
+    private void ForgetGameTriggers(TimeSpan now, IVirtualPad? pad)
+    {
+        var closed = false;
+        if (_triggerOwner is not null && now >= _nextOwnerCheck)
+        {
+            _nextOwnerCheck = now + TimeSpan.FromSeconds(1);
+            closed = _triggerOwner.HasExited;
+        }
+        if (closed || _resetGameTriggers || pad is null)
+        {
+            _resetGameTriggers = false;
+            pad?.ResetTriggers();
+            _triggerOwner?.Dispose();
+            _triggerOwner = null;
+        }
+        else if (_triggerOwner is null && pad.Triggers != default)
+        {
+            _triggerOwner = ProcessWatch.Foreground(); // a game asks for effects while it is in front
+        }
     }
 
     private void StopTriggers()

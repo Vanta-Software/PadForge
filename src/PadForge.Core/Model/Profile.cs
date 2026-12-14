@@ -191,6 +191,9 @@ public sealed class AppSettings
     /// <summary>Start with remapping suspended.</summary>
     public bool StartSuspended { get; set; }
 
+    /// <summary>Version whose "test version" warning has been shown.</summary>
+    public string? WarnedVersion { get; set; }
+
     public AnimationSettings Animation { get; set; } = new();
 
     public UpdateSettings Updates { get; set; } = new();

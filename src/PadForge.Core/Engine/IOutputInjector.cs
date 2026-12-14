@@ -31,6 +31,9 @@ public interface IVirtualPad : IDisposable
     /// <summary>Adaptive trigger effects the game asked of a virtual DualSense (null: none so far).</summary>
     (byte[]? Left, byte[]? Right) Triggers => default;
 
+    /// <summary>Forgets those effects: a game that closes does not always release them.</summary>
+    void ResetTriggers() { }
+
     void Connect();
     void Disconnect();
     void Submit(in GamepadState state);

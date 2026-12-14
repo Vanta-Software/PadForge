@@ -156,6 +156,16 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     }
 
     /// <summary>Hidden in the notification area: stop refreshing the live view (the engine keeps running).</summary>
+    /// <summary>True the first time a version is opened: the test warning is shown once per version.</summary>
+    public bool TakeTestWarning()
+    {
+        var version = Updater.RunningVersion.ToString(3);
+        if (_settings.WarnedVersion == version) return false;
+        _settings.WarnedVersion = version;
+        SaveSettings();
+        return true;
+    }
+
     public void SetWindowVisible(bool visible)
     {
         if (visible) _refresh.Start();
