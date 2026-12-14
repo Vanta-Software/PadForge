@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Runtime;
 using Nefarius.ViGEm.Client.Exceptions;
 using PadForge.Core.Engine;
 using PadForge.Core.Model;
@@ -21,7 +22,7 @@ public enum VirtualPadStatus
 /// <summary>
 /// Wires the platform adapters to the <see cref="RemapEngine"/>: input hooks, controller polling
 /// (XInput + SDL for every other controller), SendInput output and the ViGEm virtual pad
-/// (Xbox 360 or DualShock 4), all driven by a ~1 kHz loop thread.
+/// (Xbox 360 or DualShock 4), all driven by a loop thread that runs every millisecond, and at once on a key or mouse button.
 /// Guarantees that every emulated input is released and the virtual pad centred on profile
 /// change, suspension, pad disconnection and shutdown.
 /// </summary>
@@ -30,6 +31,7 @@ public sealed class RemapHost : IDisposable
     private static readonly TimeSpan PadRetryDelay = TimeSpan.FromSeconds(5);
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly AutoResetEvent _wake = new(false);
     private readonly SendInputInjector _injector = new();
     private readonly XInputReader _xinput = new();
     private readonly SdlPadReader _sdl = new();
@@ -76,7 +78,7 @@ public sealed class RemapHost : IDisposable
     {
         _padFactory = padFactory ?? ViGEmVirtualPad.Create;
         _hiding = new PadHidingService(hidingJournalPath);
-        Engine = new RemapEngine(_injector);
+        Engine = new RemapEngine(_injector) { InputChanged = () => _wake.Set() };
     }
 
     public RemapEngine Engine { get; }
@@ -105,7 +107,10 @@ public sealed class RemapHost : IDisposable
         _hooks = new InputHookThread(Engine, _clock);
         _hooks.Start();
         _running = true;
-        _loop = new Thread(Loop) { IsBackground = true, Name = "PadForge engine loop", Priority = ThreadPriority.AboveNormal };
+        // a game competes for the processor: stay ahead of it, and keep collector pauses short
+        using (var process = Process.GetCurrentProcess()) process.PriorityClass = ProcessPriorityClass.AboveNormal;
+        GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
+        _loop = new Thread(Loop) { IsBackground = true, Name = "PadForge engine loop", Priority = ThreadPriority.Highest };
         _loop.Start();
     }
 
@@ -133,6 +138,8 @@ public sealed class RemapHost : IDisposable
     {
         Native.timeBeginPeriod(1);
         if (!_sdl.Initialize()) Trace.WriteLine("PadForge: " + _sdl.Error);
+        using var timer = new PrecisionTimer();
+        WaitHandle[] waits = { _wake, timer };
         try
         {
             while (_running)
@@ -148,7 +155,8 @@ public sealed class RemapHost : IDisposable
                     DropPad();
                     _nextPadAttempt = now + PadRetryDelay;
                 }
-                Thread.Sleep(1);
+                timer.Start(TimeSpan.FromMilliseconds(1));
+                WaitHandle.WaitAny(waits);
             }
         }
         finally

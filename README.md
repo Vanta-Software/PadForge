@@ -176,7 +176,8 @@ src/PadForge.Windows   adaptateurs de périphériques
   HidMaestroPad        les autres manettes virtuelles (HIDMaestro)
   RunningPrograms      programmes en cours (mode « Jeux »)
   HidHideDevice        commandes du pilote HidHide ; PadHidingService les applique hors de la boucle
-  RemapHost            boucle ~1 kHz, cycle de vie, retour au neutre
+  RemapHost            boucle ~1 kHz (réveillée à chaque touche ou clic), cycle de vie, retour au neutre
+  PrecisionTimer       minuterie précise même quand la fenêtre est réduite
 src/PadForge.App       interface WPF (MVVM)
 tests/PadForge.Core.Tests   tests xUnit du moteur et du stockage
 tools/PadForge.SelfTest     autotest des adaptateurs sur la machine réelle

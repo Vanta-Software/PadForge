@@ -65,7 +65,7 @@ public class RemapEngineTests
         Run(engine, 1000);
         Assert.InRange(output.MovedX, 960, 1010); // ~1000 px in one second at full deflection
         Assert.Equal(0, output.MovedY);
-        Assert.InRange(output.MoveCalls, 200, 260); // throttled to ~250 Hz
+        Assert.InRange(output.MoveCalls, 900, 1001); // at most one per millisecond, like a gaming mouse
     }
 
     [Fact]

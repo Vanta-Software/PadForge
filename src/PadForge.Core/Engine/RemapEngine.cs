@@ -63,7 +63,7 @@ public sealed class RemapEngine
     private GamepadState _virtual;
 
     // physical stick → cursor
-    private static readonly TimeSpan CursorInterval = TimeSpan.FromMilliseconds(4);
+    private static readonly TimeSpan CursorInterval = TimeSpan.FromMilliseconds(1);
     private short _padLX, _padLY, _padRX, _padRY;
 
     // physical pad → virtual pad passthrough
@@ -74,6 +74,9 @@ public sealed class RemapEngine
     private Action<Binding>? _capture;
 
     public RemapEngine(IOutputInjector output) => _output = output;
+
+    /// <summary>Set by the host to tick at once instead of at its next period. Called under the engine lock: only signal.</summary>
+    public Action? InputChanged { get; set; }
 
     /// <summary>Raised (outside the internal lock) when remapping is suspended or resumed.</summary>
     public event Action<bool>? SuspendedChanged;
@@ -433,6 +436,7 @@ public sealed class RemapEngine
             _turbos.RemoveAll(t => t.Source == source);
         }
         RecomputeVirtualLocked();
+        InputChanged?.Invoke();
     }
 
     private void RunMacrosLocked(TimeSpan now)

@@ -20,7 +20,7 @@ public sealed unsafe class SendInputInjector : IOutputInjector, IDisposable
 
     public SendInputInjector()
     {
-        _worker = new Thread(Run) { IsBackground = true, Name = "PadForge SendInput", Priority = ThreadPriority.AboveNormal };
+        _worker = new Thread(Run) { IsBackground = true, Name = "PadForge SendInput", Priority = ThreadPriority.Highest };
         _worker.Start();
     }
 
