@@ -64,7 +64,7 @@ $files = @(
 foreach ($f in $files) { if (-not (Test-Path $f)) { throw "Fichier manquant : $f" } }
 
 $notesArgs = if ($NotesFile) { @('--notes-file', $NotesFile) } elseif ($Notes) { @('--notes', $Notes) } else { @('--notes', "PadForge $version") }
-Invoke-Tool $gh release create $tag @files --repo $repo --target $commit --title "PadForge $version" @notesArgs
+Invoke-Tool $gh release create $tag @files --repo $repo --target $commit --title "PadForge $version TEST-VERSION BUGS ARE POSSIBLE" @notesArgs
 if ($LASTEXITCODE -ne 0) { throw 'La création de la version GitHub a échoué.' }
 
 Write-Host "`nVersion publiée : https://github.com/$repo/releases/tag/$tag" -ForegroundColor Green

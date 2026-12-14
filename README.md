@@ -1,5 +1,7 @@
 # PadForge
 
+> **TEST-VERSION BUGS ARE POSSIBLE**
+
 Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
 
 - **n'importe quelle manette → clavier et souris** (ex. bouton A / Croix → touche E) : Xbox et XInput,
