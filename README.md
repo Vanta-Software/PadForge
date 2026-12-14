@@ -28,7 +28,7 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
 - **gâchettes adaptatives** (DualSense) : avec la manette virtuelle DualSense, les effets demandés par le jeu sont
   transmis à la vraie manette ; sinon les gâchettes suivent les vibrations. Résistance fixe ou détente d'arme au choix, par profil ;
 - **aperçus** : la manette réelle (teinte selon l'édition de la DualSense) et la virtuelle, dans les onglets à manettes ;
-- interface « verre fumé » noir et blanc avec un fond de rubans lumineux animé (rendu GPU, réglable ou désactivable).
+- interface « verre fumé » avec un fond d'écran au choix : rubans, boucle, circuit ou néon en quatre couleurs, qui ondulent à 60 images par seconde (réglable ou désactivable), ou votre propre image, fixe.
 - **mode « Jeux »** : un profil s'active tout seul quand un jeu se lance (ex. GTA V avec une manette PS5) ;
 - **sauvegarde** de tous les profils en un fichier, restauré par « Importer » (la liste des jeux et les réglages n'y sont pas) ;
 - profils locaux en JSON, raccourci global de suspension, blocage optionnel des entrées remappées.

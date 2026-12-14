@@ -108,6 +108,9 @@ public sealed class RemapEngine
         get { lock (_gate) return Running && _profile!.MouseStick.Enabled && _profile.Blocking.BlockMouseMovement; }
     }
 
+    /// <summary>A macro or a turbo is playing: <see cref="Tick"/> must keep its pace.</summary>
+    public bool HasTimers { get { lock (_gate) return _macros.Count > 0 || _turbos.Count > 0; } }
+
     public bool UsesMouseStick
     {
         get { lock (_gate) return Running && _profile!.MouseStick.Enabled; }

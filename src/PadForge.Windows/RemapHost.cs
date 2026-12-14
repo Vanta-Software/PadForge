@@ -22,7 +22,8 @@ public enum VirtualPadStatus
 /// <summary>
 /// Wires the platform adapters to the <see cref="RemapEngine"/>: input hooks, controller polling
 /// (XInput + SDL for every other controller), SendInput output and the ViGEm virtual pad
-/// (Xbox 360 or DualShock 4), all driven by a loop thread that runs every millisecond, and at once on a key or mouse button.
+/// (Xbox 360 or DualShock 4), all driven by a loop thread that runs every millisecond (every 8 ms with no
+/// controller at all), and at once on a key or mouse button.
 /// Guarantees that every emulated input is released and the virtual pad centred on profile
 /// change, suspension, pad disconnection and shutdown.
 /// </summary>
@@ -175,7 +176,9 @@ public sealed class RemapHost : IDisposable
                     DropPad();
                     _nextPadAttempt = now + PadRetryDelay;
                 }
-                timer.Start(TimeSpan.FromMilliseconds(1));
+                // with no controller at all, nothing needs a millisecond: keys and clicks wake the loop anyway
+                var idle = _pad is null && _lastPhysicalCount == 0 && !Engine.HasTimers;
+                timer.Start(TimeSpan.FromMilliseconds(idle ? 8 : 1));
                 WaitHandle.WaitAny(waits);
             }
         }

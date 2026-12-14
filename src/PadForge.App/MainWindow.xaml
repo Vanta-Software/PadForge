@@ -335,7 +335,7 @@
     <Grid x:Name="Root">
         <!-- ================================================= animated light ribbons (GPU, paused when minimised) -->
         <controls:LightWavesBackground x:Name="Waves" IsAnimated="{Binding AnimationEnabled}"
-                                       Speed="{Binding AnimationSpeed}" Brightness="{Binding AnimationBrightness}" />
+                                       Speed="{Binding AnimationSpeed}" Brightness="{Binding AnimationBrightness}" ImagePath="{Binding BackgroundImage}" IsStill="{Binding BackgroundIsStill}" />
 
         <Grid>
             <Grid.RowDefinitions>
@@ -999,9 +999,43 @@
                                 <CheckBox Content="Démarrer avec le remappage suspendu" IsChecked="{Binding StartSuspended}" Margin="0,12,0,0" />
                                 <CheckBox Content="Changer de profil à la manette : Back / Create / − maintenu, puis croix gauche ou droite" IsChecked="{Binding PadProfileSwitch}" Margin="0,8,0,26" />
 
-                                <TextBlock Text="Animations" Style="{StaticResource SectionText}" />
-                                <TextBlock Style="{StaticResource MutedText}" FontSize="14" Margin="0,0,0,6"
-                                           Text="Fond lumineux animé, rendu par la carte graphique et mis en pause quand la fenêtre est réduite. Il tourne sur le fil de l'interface, jamais sur celui du remappage : il n'ajoute aucune latence." />
+                                <TextBlock Text="Fond d'écran" Style="{StaticResource SectionText}" />
+                                <TextBlock Style="{StaticResource MutedText}" FontSize="14" Margin="0,0,0,8"
+                                           Text="Les fonds de PadForge ondulent à 60 images par seconde, dessinés par la carte graphique et en pause quand la fenêtre est réduite. Votre image, elle, reste fixe." />
+                                <ItemsControl ItemsSource="{Binding Wallpapers}" Focusable="False" MaxWidth="720" HorizontalAlignment="Left">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Cursor="Hand" Margin="0,0,10,10" AutomationProperties.Name="{Binding Label}"
+                                                    Command="{Binding DataContext.SelectWallpaperCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding Image}">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="Frame" BorderBrush="#33FFFFFF" BorderThickness="2" CornerRadius="8" Padding="4" Background="#FF000000">
+                                                            <StackPanel Width="150">
+                                                                <Image Source="{Binding Thumbnail}" Height="84" Stretch="UniformToFill" ClipToBounds="True" />
+                                                                <TextBlock Text="{Binding Label}" Foreground="White" FontSize="13" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Frame" Property="BorderBrush" Value="#99FFFFFF" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                <Setter TargetName="Frame" Property="BorderBrush" Value="White" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Style="{StaticResource GhostButton}" Content="Ajouter mon image…" Command="{Binding ChooseBackgroundCommand}" FontSize="14" HorizontalAlignment="Left" Margin="0,0,0,12" />
                                 <CheckBox Content="Animer l'arrière-plan" IsChecked="{Binding AnimationEnabled}" />
                                 <Grid Margin="0,6,0,26" Width="560" HorizontalAlignment="Left">
                                     <Grid.ColumnDefinitions>

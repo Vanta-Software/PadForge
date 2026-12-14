@@ -131,3 +131,6 @@ public sealed class BindingRow : RowViewModel
 
     public override IEnumerable<object?> LayoutKeys => new object?[] { "binding", Mapping };
 }
+
+/// <summary>One background offered in the settings; a null image is the ribbons.</summary>
+public sealed record Wallpaper(string? Image, string Label, bool IsSelected, System.Windows.Media.ImageSource? Thumbnail);

@@ -90,6 +90,8 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         ImportProfileCommand = new RelayCommand(ImportProfile);
         ExportProfileCommand = new RelayCommand(ExportProfile, () => Selected is not null);
         BackupProfilesCommand = new RelayCommand(BackupProfiles, () => Profiles.Count > 0);
+        ChooseBackgroundCommand = new RelayCommand(ChooseBackground);
+        SelectWallpaperCommand = new RelayCommand(p => SetBackground(p as string));
         ToggleSuspendCommand = new RelayCommand(() => _host.Engine.ToggleSuspended(), () => Selected is not null);
         AddBindingCommand = new RelayCommand(AddBinding, () => Selected is not null);
         AddStickGroupCommand = new RelayCommand(AddStickGroup, () => Selected is not null);
@@ -484,6 +486,80 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             SaveSettings();
             OnPropertyChanged();
         }
+    }
+
+    private static readonly (string Id, string Label)[] Presets =
+    {
+        ("boucle", "Boucle"), ("circuit", "Circuit"), ("neon-rouge", "Néon rouge"),
+        ("neon-violet", "Néon violet"), ("neon-orange", "Néon orange"), ("neon-bleu", "Néon bleu"),
+    };
+
+    private const string PresetPrefix = "preset:";
+
+    private static string PresetPath(string id) => Path.Combine(AppContext.BaseDirectory, "Assets", "Backgrounds", id + ".jpg");
+
+    private string BackgroundPath(string image) => image.StartsWith(PresetPrefix, StringComparison.Ordinal)
+        ? PresetPath(Path.GetFileName(image[PresetPrefix.Length..]))
+        : Path.Combine(_store.RootDirectory, Path.GetFileName(image));
+
+    /// <summary>Full path of the background picture, or null for the ribbons.</summary>
+    public string? BackgroundImage => _settings.Animation.Image is { } image ? BackgroundPath(image) : null;
+
+    /// <summary>The user's own picture stays still; only the wallpapers of the app ripple.</summary>
+    public bool BackgroundIsStill => _settings.Animation.Image is { } image && !image.StartsWith(PresetPrefix, StringComparison.Ordinal);
+
+    /// <summary>The wallpapers offered in the settings.</summary>
+    public IReadOnlyList<Wallpaper> Wallpapers
+    {
+        get
+        {
+            var selected = _settings.Animation.Image;
+            Wallpaper Offer(string? image, string label) => new(image, label, image == selected,
+                image is null ? Controls.LightWavesBackground.DrawRibbons(220) : Controls.LightWavesBackground.TryLoad(BackgroundPath(image), 220));
+            var list = new List<Wallpaper> { Offer(null, "Rubans") };
+            list.AddRange(Presets.Select(p => Offer(PresetPrefix + p.Id, p.Label)));
+            if (_settings.Animation.CustomImage is { } own) list.Add(Offer(own, "Mon image"));
+            return list;
+        }
+    }
+
+    public ICommand SelectWallpaperCommand { get; }
+    public ICommand ChooseBackgroundCommand { get; }
+
+    private void ChooseBackground()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Choisir un fond d'écran",
+            Filter = "Images (*.jpg;*.jpeg;*.png;*.bmp)|*.jpg;*.jpeg;*.png;*.bmp",
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            if (Controls.LightWavesBackground.TryLoad(dialog.FileName) is null) throw new InvalidDataException("Ce fichier n'est pas une image lisible.");
+            // a copy, so that moving the original changes nothing; a new name, so that the window reloads it
+            var name = $"background-{DateTime.Now.Ticks}{Path.GetExtension(dialog.FileName).ToLowerInvariant()}";
+            File.Copy(dialog.FileName, Path.Combine(_store.RootDirectory, name));
+            var old = _settings.Animation.CustomImage;
+            _settings.Animation.CustomImage = name;
+            SetBackground(name);
+            // only ever a copy made above
+            if (old is not null && Path.GetFileName(old).StartsWith("background-", StringComparison.Ordinal))
+                File.Delete(Path.Combine(_store.RootDirectory, Path.GetFileName(old)));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            MessageBox.Show("Fond d'écran inchangé :\n" + ex.Message, "PadForge", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void SetBackground(string? image)
+    {
+        _settings.Animation.Image = image;
+        SaveSettings();
+        OnPropertyChanged(nameof(BackgroundImage));
+        OnPropertyChanged(nameof(BackgroundIsStill));
+        OnPropertyChanged(nameof(Wallpapers));
     }
 
     public double AnimationSpeed

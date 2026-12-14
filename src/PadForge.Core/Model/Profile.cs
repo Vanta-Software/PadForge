@@ -250,6 +250,12 @@ public sealed class AnimationSettings
 {
     public bool Enabled { get; set; } = true;
 
+    /// <summary>Background shown: null (ribbons), "preset:name" or <see cref="CustomImage"/>.</summary>
+    public string? Image { get; set; }
+
+    /// <summary>File name, in the data folder, of the user's own picture, or null.</summary>
+    public string? CustomImage { get; set; }
+
     /// <summary>Speed multiplier (0.25 – 2).</summary>
     public double Speed { get; set; } = 1.0;
 

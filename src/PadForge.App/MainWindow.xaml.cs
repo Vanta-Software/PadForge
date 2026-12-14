@@ -182,8 +182,11 @@ public partial class MainWindow : Window
     private void OnProgramListOpened(object sender, EventArgs e) => ViewModel?.GameMode.RefreshPrograms();
 
     /// <summary>A borderless window overflows the screen by the resize border when maximized.</summary>
-    private void OnStateChanged(object? sender, EventArgs e) =>
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
         Root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
+        ViewModel?.SetWindowVisible(WindowState != WindowState.Minimized); // no live preview nobody sees
+    }
 
     /// <summary>Records the suspend/resume shortcut while the "Modifier" button is armed.</summary>
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
