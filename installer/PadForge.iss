@@ -14,7 +14,7 @@
 AppId={{B6C1E7A4-5F3D-4E8B-9C2A-7D1F0E6A4B21}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion}
+AppVerName={#AppName} {#AppVersion} TEST-VERSION
 AppPublisher={#AppPublisher}
 AppPublisherURL=https://github.com/Vanta-Software/PadForge
 DefaultDirName={autopf}\{#AppName}

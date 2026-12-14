@@ -148,10 +148,26 @@ public sealed class MappingViewModel : ObservableObject
             () => { Steps.Add(Wrap(new MacroStep { Output = _target })); _owner.NotifyChanged(); },
             () => Steps.Count < MacroStep.MaxSteps);
         ToggleMacroCommand = new RelayCommand(ToggleMacro);
+        _turboHz = mapping.TurboHz;
+        CycleTurboCommand = new RelayCommand(CycleTurbo);
     }
 
     /// <summary>Belongs to the Shift layer.</summary>
     public bool Shifted { get; }
+
+    private int _turboHz;
+    public int TurboHz => _turboHz;
+    public string TurboLabel => _turboHz == 0 ? "Turbo" : $"Turbo {_turboHz}/s";
+    public ICommand CycleTurboCommand { get; }
+
+    /// <summary>Off → 5 → 10 → 15 → 20 presses per second → off.</summary>
+    private void CycleTurbo()
+    {
+        _turboHz = _turboHz >= Mapping.MaxTurboHz ? 0 : _turboHz + 5;
+        OnPropertyChanged(nameof(TurboHz));
+        OnPropertyChanged(nameof(TurboLabel));
+        _owner.NotifyChanged();
+    }
 
     private bool _isMacro;
     public bool IsMacro => _isMacro;
@@ -224,6 +240,7 @@ public sealed class MappingViewModel : ObservableObject
     public Mapping ToModel() => new(_source, _target)
     {
         Shifted = Shifted,
+        TurboHz = _isMacro ? 0 : _turboHz,
         Macro = _isMacro ? Steps.Select(s => s.ToModel()).ToList() : null,
     };
 }
@@ -274,6 +291,20 @@ public sealed class ProfileViewModel : ObservableObject
     public bool PadToPadEnabled { get => _profile.PadToPad.Enabled; set => SetSetting(_profile.PadToPad.Enabled, value, v => _profile.PadToPad.Enabled = v); }
 
     public ObservableCollection<MappingViewModel> Mappings { get; }
+
+    /// <summary>Light bar colour ("#RRGGBB"), null to leave the pad alone.</summary>
+    public string? LightColor
+    {
+        get => _profile.LightColor;
+        set
+        {
+            var v = LightColors.Parse(value) is null ? null : value!.ToUpperInvariant();
+            if (_profile.LightColor == v) return;
+            _profile.LightColor = v;
+            OnPropertyChanged();
+            NotifyChanged();
+        }
+    }
 
     /// <summary>Input that switches to the Shift layer while held, or null.</summary>
     public Binding? Shift

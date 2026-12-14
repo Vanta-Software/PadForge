@@ -24,7 +24,16 @@ public sealed class RemapEngine
     private static readonly Dictionary<PadControl, Binding> PadBindings = AllPadControls.ToDictionary(c => c, Binding.OfPad);
 
     /// <summary>What one input does in one layer.</summary>
-    private sealed record LayerAction(Binding[] Targets, MacroEvent[][] Macros);
+    private sealed record LayerAction(Binding[] Targets, MacroEvent[][] Macros, (Binding Target, int Hz)[] Turbos);
+
+    private sealed class RunningTurbo
+    {
+        public required Binding Source;
+        public required Binding Target;
+        public TimeSpan Half;
+        public TimeSpan? NextToggle;
+        public bool Down = true;
+    }
 
     private sealed class RunningMacro
     {
@@ -38,6 +47,7 @@ public sealed class RemapEngine
     private Binding? _shiftSource;
     private bool _shiftHeld;
     private readonly List<RunningMacro> _macros = new();
+    private readonly List<RunningTurbo> _turbos = new();
     // the targets pressed by each held input: a layer change must not alter what its release lets go
     private readonly Dictionary<Binding, Binding[]> _activeSources = new();
     private readonly Dictionary<Binding, int> _targetCounts = new();
@@ -302,6 +312,7 @@ public sealed class RemapEngine
         lock (_gate)
         {
             RunMacrosLocked(now);
+            RunTurbosLocked(now);
             if (Running && _profile!.MouseStick.Enabled)
             {
                 (_mouseX, _mouseY) = _mouseStick.Update(now);
@@ -403,6 +414,11 @@ public sealed class RemapEngine
             if (_activeSources.ContainsKey(source) || Resolve(source) is not { } action) return;
             _activeSources.Add(source, action.Targets);
             foreach (var t in action.Targets) Press(t);
+            foreach (var (target, hz) in action.Turbos)
+            {
+                Press(target);
+                _turbos.Add(new RunningTurbo { Source = source, Target = target, Half = TimeSpan.FromSeconds(0.5 / hz) });
+            }
             foreach (var events in action.Macros)
             {
                 // runs once to the end; pressing again meanwhile does nothing
@@ -413,6 +429,8 @@ public sealed class RemapEngine
         {
             if (!_activeSources.Remove(source, out var targets)) return;
             foreach (var t in targets) Release(t);
+            foreach (var turbo in _turbos.Where(t => t.Source == source && t.Down)) Release(turbo.Target);
+            _turbos.RemoveAll(t => t.Source == source);
         }
         RecomputeVirtualLocked();
     }
@@ -430,6 +448,19 @@ public sealed class RemapEngine
                 else Release(e.Output);
             }
             if (macro.Next == macro.Events.Length) _macros.RemoveAt(i);
+        }
+    }
+
+    private void RunTurbosLocked(TimeSpan now)
+    {
+        foreach (var turbo in _turbos)
+        {
+            turbo.NextToggle ??= now + turbo.Half;
+            if (now < turbo.NextToggle) continue;
+            turbo.NextToggle = now + turbo.Half;
+            turbo.Down = !turbo.Down;
+            if (turbo.Down) Press(turbo.Target);
+            else Release(turbo.Target);
         }
     }
 
@@ -481,6 +512,7 @@ public sealed class RemapEngine
         _targetCounts.Clear();
         _activeSources.Clear();
         _macros.Clear();
+        _turbos.Clear();
         _shiftHeld = false;
         _mouseStick.Reset();
         _mouseX = _mouseY = 0;
@@ -570,7 +602,9 @@ public sealed class RemapEngine
             .Where(m => m.Shifted == shifted && m.Source.IsValid && m.Target.IsValid)
             .GroupBy(m => m.Source.Normalize())
             .ToDictionary(g => g.Key, g => new LayerAction(
-                g.Where(m => m.Macro is null).Select(m => m.Target.Normalize()).Distinct().ToArray(),
-                g.Where(m => m.Macro is not null).Select(m => MacroTimeline.Build(m.Macro!)).ToArray()));
+                g.Where(m => m.Macro is null && m.TurboHz <= 0).Select(m => m.Target.Normalize()).Distinct().ToArray(),
+                g.Where(m => m.Macro is not null).Select(m => MacroTimeline.Build(m.Macro!)).ToArray(),
+                g.Where(m => m.Macro is null && m.TurboHz > 0)
+                    .Select(m => (m.Target.Normalize(), Math.Min(m.TurboHz, Mapping.MaxTurboHz))).Distinct().ToArray()));
     }
 }

@@ -93,6 +93,9 @@ public sealed class Profile
 
     /// <summary>Input that, while held, switches to the <see cref="Mapping.Shifted"/> mappings. Null = no Shift layer.</summary>
     public Binding? Shift { get; set; }
+
+    /// <summary>Light bar colour of the PlayStation pad read by the profile ("#RRGGBB"), or null to leave it alone.</summary>
+    public string? LightColor { get; set; }
     public MouseStickSettings MouseStick { get; set; } = new();
     public BlockingSettings Blocking { get; set; } = new();
 
@@ -125,6 +128,7 @@ public sealed class Profile
         Description = Description,
         Mappings = Mappings.Select(m => m.Clone()).ToList(),
         Shift = Shift,
+        LightColor = LightColor,
         MouseStick = MouseStick.Clone(),
         Blocking = Blocking.Clone(),
         PadMouse = PadMouse.Clone(),
@@ -133,6 +137,14 @@ public sealed class Profile
         PhysicalPad = PhysicalPad,
         PhysicalPadName = PhysicalPadName,
     };
+}
+
+public static class LightColors
+{
+    public static (byte R, byte G, byte B)? Parse(string? hex) =>
+        hex is { Length: 7 } && hex[0] == '#' && int.TryParse(hex.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out var v)
+            ? ((byte)(v >> 16), (byte)(v >> 8), (byte)v)
+            : null;
 }
 
 public sealed record Hotkey(VirtualKey Key, bool Ctrl = false, bool Alt = false, bool Shift = false)

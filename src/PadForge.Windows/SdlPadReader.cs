@@ -75,7 +75,7 @@ public sealed class SdlPadReader : IDisposable
                 continue;
             }
             var state = d.IsGamepad ? ReadGamepad(d.Handle) : ReadJoystick(d);
-            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state, d.InstancePath));
+            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state, d.InstancePath, d.ColorCode));
         }
         if (gone is not null)
         {
@@ -167,6 +167,19 @@ public sealed class SdlPadReader : IDisposable
             device.Hats = SdlNative.SDL_GetNumJoystickHats(handle);
         }
         _devices[id] = device;
+
+        // DualSense and DualSense Edge
+        if (vendor == 0x054C && product is 0x0CE6 or 0x0DF2)
+            Task.Run(() => device.ColorCode = DualSenseReader.ReadColorCode(path));
+    }
+
+    /// <summary>Colour of the light bar of the pad with this key (PlayStation pads; others ignore it).</summary>
+    public void SetLight(string key, byte red, byte green, byte blue)
+    {
+        foreach (var d in _devices.Values)
+        {
+            if (!d.Excluded && d.IsGamepad && d.Key == key) SdlNative.SDL_SetGamepadLED(d.Handle, red, green, blue);
+        }
     }
 
     private void Close(uint id)
@@ -276,6 +289,7 @@ public sealed class SdlPadReader : IDisposable
         public string Name { get; }
         public PadFamily Family { get; }
         public string? InstancePath { get; init; }
+        public volatile string? ColorCode; // filled in the background
         public bool Excluded { get; private init; }
         public int Axes { get; set; }
         public int Buttons { get; set; }

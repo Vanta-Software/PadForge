@@ -90,6 +90,12 @@ public sealed class Mapping
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<MacroStep>? Macro { get; set; }
 
+    /// <summary>Above 20 presses per second, games start missing them.</summary>
+    public const int MaxTurboHz = 20;
+
+    /// <summary>Presses per second while the input is held (turbo); 0 = a normal hold. Ignored by macros.</summary>
+    public int TurboHz { get; set; }
+
     /// <summary>Everything this mapping can emit.</summary>
     [JsonIgnore]
     public IEnumerable<Binding> Outputs => Macro?.Select(s => s.Output) ?? new[] { Target };
@@ -102,5 +108,5 @@ public sealed class Mapping
         Target = target;
     }
 
-    public Mapping Clone() => new(Source, Target) { Shifted = Shifted, Macro = Macro?.ToList() };
+    public Mapping Clone() => new(Source, Target) { Shifted = Shifted, TurboHz = TurboHz, Macro = Macro?.ToList() };
 }

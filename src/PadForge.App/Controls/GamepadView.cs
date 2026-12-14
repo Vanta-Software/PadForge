@@ -5,7 +5,7 @@ using PadForge.Core.Model;
 
 namespace PadForge.App.Controls;
 
-/// <summary>Live drawing of an Xbox-style pad in the PadForge "black chrome" style.</summary>
+/// <summary>Live drawing of a pad in the PadForge "black chrome" style: Xbox layout, or DualSense / DualShock layout.</summary>
 public sealed class GamepadView : FrameworkElement
 {
     public static readonly DependencyProperty StateProperty = DependencyProperty.Register(
@@ -15,6 +15,28 @@ public sealed class GamepadView : FrameworkElement
     public static readonly DependencyProperty IsLiveProperty = DependencyProperty.Register(
         nameof(IsLive), typeof(bool), typeof(GamepadView),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty ColorCodeProperty = DependencyProperty.Register(
+        nameof(ColorCode), typeof(string), typeof(GamepadView),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty LightColorProperty = DependencyProperty.Register(
+        nameof(LightColor), typeof(string), typeof(GamepadView),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>DualSense edition code: tints the body. Null keeps the black body.</summary>
+    public string? ColorCode
+    {
+        get => (string?)GetValue(ColorCodeProperty);
+        set => SetValue(ColorCodeProperty, value);
+    }
+
+    /// <summary>Light bar colour "#RRGGBB" (PlayStation layout).</summary>
+    public string? LightColor
+    {
+        get => (string?)GetValue(LightColorProperty);
+        set => SetValue(LightColorProperty, value);
+    }
 
     public GamepadState State
     {
@@ -82,6 +104,9 @@ public sealed class GamepadView : FrameworkElement
         var outline = new Pen(Lit, Math.Max(1.5, 0.45 * u));
         var thin = new Pen(Soft, Math.Max(1, 0.25 * u));
 
+        var playStation = Family == PadFamily.PlayStation;
+        var edition = playStation ? DualSense.Edition(ColorCode) : null;
+
         // shoulders (bumpers) with the trigger value as a light bar above them
         DrawShoulder(dc, P(14, 5), P(36, 9.5), s.Buttons.HasFlag(PadButtons.LeftShoulder), s.LeftTrigger / 255.0, outline, u, left: true, labels.L1, labels.L2);
         DrawShoulder(dc, P(64, 5), P(86, 9.5), s.Buttons.HasFlag(PadButtons.RightShoulder), s.RightTrigger / 255.0, outline, u, left: false, labels.R1, labels.R2);
@@ -101,14 +126,17 @@ public sealed class GamepadView : FrameworkElement
             g.BezierTo(P(2, 30), P(8, 11), P(24, 9), true, true);
         }
         body.Freeze();
-        dc.DrawGeometry(BodyFill, outline, body);
+        dc.DrawGeometry(edition is null ? BodyFill : Frozen(Rgb(edition.Shell)), outline, body);
+        if (playStation) DrawPlayStationCentre(dc, P, u, edition, thin);
 
-        // sticks
-        DrawStick(dc, P(23, 23), 6.6 * u, s.LeftX, s.LeftY, s.Buttons.HasFlag(PadButtons.LeftThumb), outline, thin);
-        DrawStick(dc, P(62, 37), 6.6 * u, s.RightX, s.RightY, s.Buttons.HasFlag(PadButtons.RightThumb), outline, thin);
+        // sticks: symmetric on PlayStation pads, offset on the Xbox layout (d-pad and left stick swapped)
+        var leftStick = playStation ? P(36, 36) : P(23, 23);
+        var rightStick = playStation ? P(64, 36) : P(62, 37);
+        DrawStick(dc, leftStick, 6.6 * u, s.LeftX, s.LeftY, s.Buttons.HasFlag(PadButtons.LeftThumb), outline, thin);
+        DrawStick(dc, rightStick, 6.6 * u, s.RightX, s.RightY, s.Buttons.HasFlag(PadButtons.RightThumb), outline, thin);
 
         // d-pad
-        DrawDPad(dc, P(36, 37), 3.2 * u, 3.4 * u, s.Buttons, outline);
+        DrawDPad(dc, playStation ? P(19, 23) : P(36, 37), 3.2 * u, 3.4 * u, s.Buttons, outline);
 
         // face buttons
         var fc = P(81, 22);
@@ -120,12 +148,46 @@ public sealed class GamepadView : FrameworkElement
         DrawFace(dc, new Point(fc.X, fc.Y - off), r, s.Buttons.HasFlag(PadButtons.Y), labels.N, outline);
 
         // centre buttons
-        DrawSmall(dc, P(43, 22), 2.0 * u, s.Buttons.HasFlag(PadButtons.Back), "⧉", thin);
-        DrawSmall(dc, P(57, 22), 2.0 * u, s.Buttons.HasFlag(PadButtons.Start), "≡", thin);
-        DrawSmall(dc, P(50, 14), 2.4 * u, s.Buttons.HasFlag(PadButtons.Guide), "", thin);
+        DrawSmall(dc, playStation ? P(29, 14) : P(43, 22), 2.0 * u, s.Buttons.HasFlag(PadButtons.Back), "⧉", thin);
+        DrawSmall(dc, playStation ? P(71, 14) : P(57, 22), 2.0 * u, s.Buttons.HasFlag(PadButtons.Start), "≡", thin);
+        DrawSmall(dc, playStation ? P(50, 34) : P(50, 14), 2.4 * u, s.Buttons.HasFlag(PadButtons.Guide), "", thin);
 
         dc.Pop();
     }
+
+    /// <summary>Dark centre section, touchpad and light bar of a PlayStation pad.</summary>
+    private void DrawPlayStationCentre(DrawingContext dc, Func<double, double, Point> p, double u, DualSenseEdition? edition, Pen thin)
+    {
+        if (edition is not null)
+        {
+            var centre = new StreamGeometry();
+            using (var g = centre.Open())
+            {
+                g.BeginFigure(p(28, 28), true, true);
+                g.BezierTo(p(36, 30), p(64, 30), p(72, 28), true, true);
+                g.BezierTo(p(75, 34), p(74, 41), p(67, 41.5), true, true);
+                g.LineTo(p(33, 41.5), true, true);
+                g.BezierTo(p(26, 41), p(25, 34), p(28, 28), true, true);
+            }
+            centre.Freeze();
+            dc.DrawGeometry(Frozen(Rgb(edition.Center)), null, centre);
+        }
+
+        var pad = new Rect(p(35, 10), p(65, 27));
+        dc.DrawRoundedRectangle(Frozen(edition is null ? Color.FromRgb(0x16, 0x16, 0x16) : Rgb(edition.Center)), thin, pad, 2.5 * u, 2.5 * u);
+
+        if (LightColors.Parse(LightColor) is not { } rgb) return;
+        var light = Color.FromRgb(rgb.R, rgb.G, rgb.B);
+        var glow = new Pen(new SolidColorBrush(Color.FromArgb(0x60, rgb.R, rgb.G, rgb.B)), 2.6 * u) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        var line = new Pen(new SolidColorBrush(light), 0.9 * u) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        foreach (var x in new[] { 33.4, 66.6 })
+        {
+            dc.DrawLine(glow, p(x, 11.5), p(x, 25));
+            dc.DrawLine(line, p(x, 11.5), p(x, 25));
+        }
+    }
+
+    private static Color Rgb(int v) => Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v);
 
     private void DrawShoulder(DrawingContext dc, Point a, Point b, bool pressed, double trigger, Pen pen, double u, bool left,
         string shoulderLabel, string triggerLabel)

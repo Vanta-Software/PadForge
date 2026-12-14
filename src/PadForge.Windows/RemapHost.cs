@@ -57,6 +57,9 @@ public sealed class RemapHost : IDisposable
     private readonly HashSet<string> _rumbling = new();
     private (byte Large, byte Small) _rumble;
     private TimeSpan _rumbleSent;
+    private volatile string? _lightColor;
+    private string? _lightSent;
+    private TimeSpan _nextLight;
 
     private readonly object _statusGate = new();
     private VirtualPadStatus _padStatus = VirtualPadStatus.NotNeeded;
@@ -108,6 +111,7 @@ public sealed class RemapHost : IDisposable
     {
         Engine.SetProfile(profile);
         _physicalKey = profile?.PhysicalPad;
+        _lightColor = profile?.LightColor;
         var type = (int)(profile?.VirtualPad ?? VirtualPadType.Xbox360);
         if (type != _virtualType)
         {
@@ -177,6 +181,7 @@ public sealed class RemapHost : IDisposable
         }
 
         ForwardRumble(now, physical);
+        ApplyLight(now, physical);
 
         lock (_statusGate)
         {
@@ -189,6 +194,24 @@ public sealed class RemapHost : IDisposable
         {
             _lastPhysicalCount = physical.ConnectedCount;
             PhysicalPadsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Sets the profile's light bar colour, again every two seconds for pads plugged in since (or repainted by
+    /// another program). Removing the colour puts the usual blue back once.
+    /// </summary>
+    private void ApplyLight(TimeSpan now, PhysicalPadsSnapshot physical)
+    {
+        var wanted = _lightColor;
+        if (wanted == _lightSent && (wanted is null || now < _nextLight)) return;
+        _nextLight = now + TimeSpan.FromSeconds(2);
+        _lightSent = wanted;
+        var (r, g, b) = LightColors.Parse(wanted) ?? ((byte)0, (byte)0, (byte)64);
+        foreach (var pad in physical.Pads)
+        {
+            if (pad.Family == PadFamily.PlayStation && (physical.SelectedKey is null || pad.Key == physical.SelectedKey))
+                _sdl.SetLight(pad.Key, r, g, b);
         }
     }
 

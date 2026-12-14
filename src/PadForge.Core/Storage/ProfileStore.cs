@@ -50,6 +50,7 @@ public static class PadForgeJson
             .Select(m => new Mapping(m.Source.Normalize(), m.Target.Normalize())
             {
                 Shifted = m.Shifted,
+                TurboHz = Math.Clamp(m.TurboHz, 0, Mapping.MaxTurboHz),
                 Macro = m.Macro?
                     .Where(s => s?.Output is { IsValid: true })
                     .Take(MacroStep.MaxSteps)
@@ -62,6 +63,7 @@ public static class PadForgeJson
                     .ToList(),
             })
             .ToList();
+        if (LightColors.Parse(profile.LightColor) is null) profile.LightColor = null;
         profile.Shift = profile.Shift is { IsValid: true } shift ? shift.Normalize() : null;
         profile.MouseStick ??= new MouseStickSettings();
         profile.Blocking ??= new BlockingSettings();

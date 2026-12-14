@@ -51,8 +51,11 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
         _timer = new DispatcherTimer(FirstCheckDelay, DispatcherPriority.Background, (_, _) => OnTimer(), dispatcher);
         if (_updater is not null && _settings.CheckAutomatically) _timer.Start();
     }
+
+    /// <summary>Written after every version number shown in the app.</summary>
+    private const string TestSuffix = " TEST-VERSION";
 
-    public string CurrentVersionText => "Version installée : " + Updater.RunningVersion.ToString(3) +
+    public string CurrentVersionText => "Version installée : " + Updater.RunningVersion.ToString(3) + TestSuffix +
                                         (Updater.IsInstalledCopy ? "" : " (portable)");
 
     public bool CheckAutomatically
@@ -93,9 +96,9 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
     }
 
     public bool HasUpdate => _available is not null;
-    public string BadgeText => _available is null ? "" : $"Mise à jour {_available.Version.ToString(3)}";
+    public string BadgeText => _available is null ? "" : $"Mise à jour {_available.Version.ToString(3)}{TestSuffix}";
     public string InstallLabel => _available is null ? "" :
-        Updater.IsInstalledCopy ? $"Installer la version {_available.Version.ToString(3)}" : "Télécharger la nouvelle version";
+        Updater.IsInstalledCopy ? $"Installer la version {_available.Version.ToString(3)}{TestSuffix}" : "Télécharger la nouvelle version";
     public string Notes => string.IsNullOrWhiteSpace(_available?.Notes) ? "" : PlainText(_available!.Notes);
 
     /// <summary>GitHub release notes are Markdown: show them as plain text (bold markers removed, "- " → "•").</summary>
@@ -134,7 +137,7 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
     /// <summary>Pop-up shown when an automatic check finds a new version.</summary>
     public bool IsPromptOpen { get => _isPromptOpen; private set => SetField(ref _isPromptOpen, value); }
 
-    public string PromptTitle => _available is null ? "" : $"PadForge {_available.Version.ToString(3)} est disponible";
+    public string PromptTitle => _available is null ? "" : $"PadForge {_available.Version.ToString(3)}{TestSuffix} est disponible";
 
     private void OnTimer()
     {
@@ -157,12 +160,12 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
             }
             else if (!manual && _settings.SkippedVersion == latest.Version.ToString(3))
             {
-                Status = $"Version {latest.Version.ToString(3)} ignorée. « Vérifier maintenant » pour la proposer à nouveau.";
+                Status = $"Version {latest.Version.ToString(3)}{TestSuffix} ignorée. « Vérifier maintenant » pour la proposer à nouveau.";
             }
             else
             {
                 Available = latest;
-                Status = $"La version {latest.Version.ToString(3)} est disponible.";
+                Status = $"La version {latest.Version.ToString(3)}{TestSuffix} est disponible.";
                 var version = latest.Version.ToString(3);
                 if (!manual && _promptedVersion != version)
                 {
@@ -231,7 +234,7 @@ public sealed class UpdatesViewModel : ObservableObject, IDisposable
         if (_available is null) return;
         _settings.SkippedVersion = _available.Version.ToString(3);
         _saveSettings();
-        Status = $"Version {_settings.SkippedVersion} ignorée.";
+        Status = $"Version {_settings.SkippedVersion}{TestSuffix} ignorée.";
         IsPromptOpen = false;
         Available = null;
     }

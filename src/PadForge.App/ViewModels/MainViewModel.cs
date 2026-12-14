@@ -14,7 +14,10 @@ using PadForge.Windows;
 namespace PadForge.App.ViewModels;
 
 /// <summary>Tabs of the mappings table.</summary>
-public enum EditMode { Keyboard, Pad, PadToPad }
+public enum EditMode { Keyboard, Pad, PadToPad, Macros, Colors }
+
+/// <summary>A light bar colour offered in the "Couleur" tab.</summary>
+public sealed record Swatch(string? Value, string Name, string Fill);
 
 /// <summary>
 /// Main screen. The profile selected in the list is the active one (the one the engine runs);
@@ -99,6 +102,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         }, () => Selected is { PadMouseEnabled: false });
         ChooseShiftCommand = new RelayCommand(ChooseShift, () => Selected is not null);
         ClearShiftCommand = new RelayCommand(ClearShift, () => Selected is { Shift: not null });
+        SetLightCommand = new RelayCommand(p => { if (Selected is { } vm) { vm.LightColor = p as string; FlushSaves(); } });
         OpenSettingsCommand = new RelayCommand(() => IsSettingsOpen = true);
         CloseSettingsCommand = new RelayCommand(() => { IsSettingsOpen = false; IsCapturingHotkey = false; });
         ToggleAdvancedCommand = new RelayCommand(() => IsAdvancedOpen = !IsAdvancedOpen);
@@ -186,7 +190,9 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             if (value is not null)
             {
                 var padSource = value.Mappings.Any(m => m.Source.Type == BindingType.Pad);
-                Mode = value.PadToPadEnabled || value.Mappings.Any(m => m.Source.Type == BindingType.Pad && m.Target.Type == BindingType.Pad)
+                var keyboardMacrosOnly = !value.UsesVirtualPad && !value.PadMouseEnabled && !padSource && value.Mappings.Any(IsKeyboardMacro);
+                Mode = keyboardMacrosOnly ? EditMode.Macros
+                    : value.PadToPadEnabled || value.Mappings.Any(m => m.Source.Type == BindingType.Pad && m.Target.Type == BindingType.Pad)
                     ? EditMode.PadToPad
                     : !value.UsesVirtualPad && (value.PadMouseEnabled || padSource) ? EditMode.Pad : EditMode.Keyboard;
             }
@@ -207,6 +213,8 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             OnPropertyChanged(nameof(IsKeyboardMode));
             OnPropertyChanged(nameof(IsPadMode));
             OnPropertyChanged(nameof(IsPadToPadMode));
+            OnPropertyChanged(nameof(IsMacroMode));
+            OnPropertyChanged(nameof(IsColorMode));
             OnPropertyChanged(nameof(ReadsPhysicalPad));
             OnPropertyChanged(nameof(EmulatesPad));
             OnPropertyChanged(nameof(PanelTitle));
@@ -221,6 +229,70 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     public bool IsKeyboardMode { get => _mode == EditMode.Keyboard; set { if (value) Mode = EditMode.Keyboard; } }
     public bool IsPadMode { get => _mode == EditMode.Pad; set { if (value) Mode = EditMode.Pad; } }
     public bool IsPadToPadMode { get => _mode == EditMode.PadToPad; set { if (value) Mode = EditMode.PadToPad; } }
+
+    public bool IsMacroMode { get => _mode == EditMode.Macros; set { if (value) Mode = EditMode.Macros; } }
+
+    public bool IsColorMode { get => _mode == EditMode.Colors; set { if (value) Mode = EditMode.Colors; } }
+
+    // ---- "Couleur" tab: light bar and drawings of the real and the virtual controller
+    public IReadOnlyList<Swatch> Swatches { get; } = new[]
+    {
+        new Swatch(null, "Ne pas changer", "#00000000"), new Swatch("#FFFFFF", "Blanc", "#FFFFFF"),
+        new Swatch("#FF0000", "Rouge", "#FF0000"), new Swatch("#FF6A00", "Orange", "#FF6A00"),
+        new Swatch("#FFD000", "Jaune", "#FFD000"), new Swatch("#00FF40", "Vert", "#00FF40"),
+        new Swatch("#00E5FF", "Cyan", "#00E5FF"), new Swatch("#0040FF", "Bleu", "#0040FF"),
+        new Swatch("#8000FF", "Violet", "#8000FF"), new Swatch("#FF0090", "Rose", "#FF0090"),
+    };
+
+    public ICommand SetLightCommand { get; }
+
+    public GamepadState RealState { get => _realState; private set => SetField(ref _realState, value); }
+    private GamepadState _realState;
+    public bool RealConnected { get => _realConnected; private set => SetField(ref _realConnected, value); }
+    private bool _realConnected;
+    public PadFamily RealFamily { get => _realFamily; private set => SetField(ref _realFamily, value); }
+    private PadFamily _realFamily;
+    public string? RealColorCode { get => _realColorCode; private set => SetField(ref _realColorCode, value); }
+    private string? _realColorCode;
+    public string RealText { get => _realText; private set => SetField(ref _realText, value); }
+    private string _realText = "";
+
+    public GamepadState VirtualState { get => _virtualState; private set => SetField(ref _virtualState, value); }
+    private GamepadState _virtualState;
+    public bool VirtualConnected { get => _virtualConnected; private set => SetField(ref _virtualConnected, value); }
+    private bool _virtualConnected;
+    public PadFamily VirtualFamily { get => _virtualFamily; private set => SetField(ref _virtualFamily, value); }
+    private PadFamily _virtualFamily;
+    public string VirtualText { get => _virtualText; private set => SetField(ref _virtualText, value); }
+    private string _virtualText = "";
+
+    private void RefreshPreviews(PhysicalPadsSnapshot physical)
+    {
+        // the profile's controller, otherwise preferably a PlayStation one
+        var pad = physical.SelectedKey is not null
+            ? physical.Selected
+            : physical.Pads.FirstOrDefault(p => p.ColorCode is not null)
+              ?? physical.Pads.FirstOrDefault(p => p.Family == PadFamily.PlayStation) ?? physical.Pads.FirstOrDefault();
+        RealConnected = pad is not null;
+        RealState = pad?.State ?? GamepadState.Neutral;
+        RealFamily = pad?.Family ?? PadFamily.PlayStation;
+        RealColorCode = pad?.ColorCode;
+        RealText = pad is null ? "Aucune manette branchée."
+            : DualSense.Edition(pad.ColorCode) is { } edition ? $"{pad.Name} · édition {edition.Name}"
+            : pad.Family == PadFamily.PlayStation ? $"{pad.Name} · édition non reconnue : dessin neutre."
+            : $"{pad.Name} · la couleur ne se règle que sur les manettes PlayStation.";
+
+        var type = Selected?.VirtualPad ?? VirtualPadType.Xbox360;
+        VirtualConnected = _host.PadStatus == VirtualPadStatus.Connected;
+        VirtualState = _host.VirtualOutput;
+        VirtualFamily = PadControlInfo.FamilyOf(type);
+        VirtualText = (type == VirtualPadType.DualShock4 ? "DualShock 4" : "Xbox 360")
+            + (VirtualConnected ? " · connectée" : " · inactive pour ce profil");
+    }
+
+    /// <summary>A keyboard key or mouse button playing a macro that is not aimed at the virtual pad: the "Macros clavier" tab.</summary>
+    private static bool IsKeyboardMacro(MappingViewModel m) =>
+        m.IsMacro && m.Source.Type != BindingType.Pad && m.Target.Type != BindingType.Pad;
 
     /// <summary>The right panel offers the physical controller choice.</summary>
     public bool ReadsPhysicalPad => _mode != EditMode.Keyboard;
@@ -272,9 +344,15 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         StatusMessage = "Shift retiré : les liaisons de la couche Shift sont conservées mais inactives.";
     }
 
-    public string InputHeader => _mode == EditMode.PadToPad ? "Manette physique" : "Entrée";
+    public string InputHeader => _mode switch
+    {
+        EditMode.PadToPad => "Manette physique",
+        EditMode.Macros => "Touche ou clic",
+        _ => "Entrée",
+    };
 
-    public string OutputHeader => _mode == EditMode.Pad ? "Sortie clavier et souris"
+    public string OutputHeader => _mode == EditMode.Macros ? "Ce qui est joué"
+        : _mode == EditMode.Pad ? "Sortie clavier et souris"
         : Selected?.VirtualPad == VirtualPadType.DualShock4 ? "Sortie DualShock 4" : "Sortie Xbox 360";
 
     // ---- controller choice (right panel)
@@ -320,6 +398,9 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     private const string AllPadsLabel = "Toutes les manettes (entrées combinées)";
 
     /// <summary>Family used to draw the pad of the right panel.</summary>
+    public string? PanelColorCode { get => _panelColorCode; private set => SetField(ref _panelColorCode, value); }
+    private string? _panelColorCode;
+
     public PadFamily PanelFamily { get => _panelFamily; private set => SetField(ref _panelFamily, value); }
     private PadFamily _panelFamily;
 
@@ -447,6 +528,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         SyncPhysicalPadOptions(physical);
         if (Selected is { } profile) profile.SourceFamily = physical.SelectedFamily;
         OnPropertyChanged(nameof(ShiftLabel));
+        if (IsColorMode) RefreshPreviews(physical);
         var hiding = _host.Hiding;
         var gameView = DescribeHiding(hiding, physical);
         HidingText = Selected is { HidePhysicalPad: true } ? gameView : "";
@@ -454,6 +536,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         if (IsPadMode)
         {
             PanelState = physical.Merged;
+            PanelColorCode = physical.Selected?.ColorCode ?? (physical.SelectedKey is null && physical.Pads.Count == 1 ? physical.Pads[0].ColorCode : null);
             PanelFamily = physical.SelectedFamily;
             PanelConnected = physical.SelectedConnected;
             PanelStatus = PanelConnected ? "Connectée" : physical.SelectedKey is null ? "Aucune manette" : "Débranchée";
@@ -474,6 +557,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         else
         {
             var status = _host.PadStatus;
+            PanelColorCode = null; // a virtual pad has no edition
             PanelState = _host.VirtualOutput;
             PanelFamily = PadControlInfo.FamilyOf(_host.VirtualPadType);
             PanelConnected = status == VirtualPadStatus.Connected;
@@ -559,12 +643,19 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             return rows;
         }
 
-        var candidates = layer.Where(m => m.Source.Type != BindingType.Pad).ToList();
+        if (Mode == EditMode.Macros)
+        {
+            foreach (var m in layer.Where(IsKeyboardMacro))
+                rows.Add(new BindingRow(m, BindingOptions.KeyboardMouseOutputs(vm.TargetFamily), CaptureForRow, RemoveRow));
+            return rows;
+        }
+
+        var candidates = layer.Where(m => m.Source.Type != BindingType.Pad && !IsKeyboardMacro(m)).ToList();
         var used = new HashSet<MappingViewModel>();
         foreach (var side in new[] { StickSide.Left, StickSide.Right })
         {
             var slots = Enum.GetValues<StickDirection>().Select(dir => candidates.FirstOrDefault(m =>
-                !used.Contains(m) && !m.IsMacro && m.Source.Type == BindingType.Key && m.Target.Type == BindingType.Pad &&
+                !used.Contains(m) && !m.IsMacro && m.TurboHz == 0 && m.Source.Type == BindingType.Key && m.Target.Type == BindingType.Pad &&
                 PadControlInfo.AsStickDirection(m.Target.Pad!.Value) == (side, dir))).ToList();
             if (slots.All(s => s is null)) continue;
             foreach (var s in slots.Where(s => s is not null)) used.Add(s!);
@@ -603,8 +694,22 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     private void AddBinding()
     {
         if (Selected is not { } vm) return;
-        StartCapture("Appuyez sur la touche, le clic ou le bouton de manette à associer…", null, binding =>
+        var macro = Mode == EditMode.Macros;
+        var prompt = macro ? "Appuyez sur la touche ou le clic qui lancera la macro…" : "Appuyez sur la touche, le clic ou le bouton de manette à associer…";
+        StartCapture(prompt, null, binding =>
         {
+            if (macro)
+            {
+                if (binding.Type == BindingType.Pad)
+                {
+                    StatusMessage = "Cet onglet attend une touche ou un clic. Pour un bouton de manette, utilisez « Manette → Clavier ».";
+                    return;
+                }
+                var key = Binding.OfKey(VirtualKey.E);
+                vm.AddMapping(new Mapping(binding, key) { Shifted = ShiftLayer, Macro = new() { new MacroStep { Output = key } } });
+                StatusMessage = $"Macro ajoutée sur « {BindingOptions.Label(binding)} » : réglez ses étapes.";
+                return;
+            }
             Binding target;
             if (binding.Type != BindingType.Pad)
             {

@@ -134,6 +134,11 @@ public partial class MainWindow : Window
 
     private void OnAddClick(object sender, RoutedEventArgs e)
     {
+        if (ViewModel is { IsMacroMode: true } vm)
+        {
+            vm.AddBindingCommand.Execute(null); // only one kind of thing to add here
+            return;
+        }
         var menu = AddButton.ContextMenu!;
         menu.DataContext = DataContext;
         menu.PlacementTarget = AddButton;

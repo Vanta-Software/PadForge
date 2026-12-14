@@ -129,6 +129,23 @@ public class ShiftAndMacroTests
     }
 
     [Fact]
+    public void TurboRepeatsWhileHeldAndEndsReleased()
+    {
+        var (engine, output) = Create(new Profile
+        {
+            Mappings = { new Mapping(P(PadControl.A), K(VirtualKey.E)) { TurboHz = 10 } },
+        });
+        engine.OnPhysicalPad(Pad(PadButtons.A));
+        Run(engine, 0, 500);
+        Assert.InRange(output.Events.Count(e => e == "+E"), 5, 6); // 10 presses per second for half a second
+
+        engine.OnPhysicalPad(GamepadState.Neutral);
+        Run(engine, 501, 800);
+        Assert.Empty(output.KeysHeld);
+        Assert.Equal(output.Events.Count(e => e == "+E"), output.Events.Count(e => e == "-E"));
+    }
+
+    [Fact]
     public void ShiftAndMacroSurviveSaveAndLoad()
     {
         var profile = CtrlCThenE();

@@ -110,6 +110,22 @@ internal static class SdlNative
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool SDL_RumbleJoystick(IntPtr joystick, ushort low, ushort high, uint durationMs);
 
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_SetGamepadLED(IntPtr gamepad, byte red, byte green, byte blue);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr SDL_hid_open_path([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int SDL_hid_send_feature_report(IntPtr device, byte[] data, nuint length);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int SDL_hid_get_feature_report(IntPtr device, [In, Out] byte[] data, nuint length);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int SDL_hid_close(IntPtr device);
+
     // ---- raw joysticks (devices SDL has no mapping for)
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr SDL_OpenJoystick(uint id);
