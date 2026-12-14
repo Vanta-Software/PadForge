@@ -96,6 +96,14 @@ public sealed class Profile
 
     /// <summary>Light bar colour of the PlayStation pad read by the profile ("#RRGGBB"), or null to leave it alone.</summary>
     public string? LightColor { get; set; }
+
+    /// <summary>Adaptive triggers of the DualSense read by the profile.</summary>
+    public TriggerMode Triggers { get; set; }
+
+    /// <summary>Share of the travel around the centre where a physical stick reads as still (0 = none).</summary>
+    public double LeftDeadzone { get; set; }
+    public double RightDeadzone { get; set; }
+    public const double MaxDeadzone = 0.4;
     public MouseStickSettings MouseStick { get; set; } = new();
     public BlockingSettings Blocking { get; set; } = new();
 
@@ -129,6 +137,9 @@ public sealed class Profile
         Mappings = Mappings.Select(m => m.Clone()).ToList(),
         Shift = Shift,
         LightColor = LightColor,
+        Triggers = Triggers,
+        LeftDeadzone = LeftDeadzone,
+        RightDeadzone = RightDeadzone,
         MouseStick = MouseStick.Clone(),
         Blocking = Blocking.Clone(),
         PadMouse = PadMouse.Clone(),
@@ -137,6 +148,16 @@ public sealed class Profile
         PhysicalPad = PhysicalPad,
         PhysicalPadName = PhysicalPadName,
     };
+}
+
+public enum TriggerMode
+{
+    /// <summary>Follows the game: its own effects, otherwise its vibration.</summary>
+    Auto,
+    Off,
+    Light,
+    Heavy,
+    Weapon,
 }
 
 public static class LightColors

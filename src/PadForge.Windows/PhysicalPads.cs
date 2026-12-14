@@ -7,8 +7,9 @@ namespace PadForge.Windows;
 /// <param name="Name">Name shown to the user.</param>
 /// <param name="Source">Reading API: "XInput" or "SDL".</param>
 /// <param name="ColorCode">DualSense body colour code (see DualSense.Edition), null when unknown.</param>
+/// <param name="Battery">Charge, null when the pad is wired or does not say.</param>
 /// <param name="InstancePath">Windows device instance path, or null when the pad cannot be hidden (XInput).</param>
-public sealed record PhysicalPad(string Key, string Name, PadFamily Family, string Source, GamepadState State, string? InstancePath = null, string? ColorCode = null);
+public sealed record PhysicalPad(string Key, string Name, PadFamily Family, string Source, GamepadState State, string? InstancePath = null, string? ColorCode = null, Battery? Battery = null);
 
 /// <summary>Physical controllers seen during one engine step, plus the selection of the active profile.</summary>
 public sealed class PhysicalPadsSnapshot

@@ -278,11 +278,18 @@ public sealed class RemapEngine
     /// Latest merged state of the physical pads (pass <see cref="GamepadState.Neutral"/> on
     /// disconnection: every control it was holding is released).
     /// </summary>
-    public void OnPhysicalPad(in GamepadState state)
+    public void OnPhysicalPad(in GamepadState raw)
     {
         Action? after = null;
         lock (_gate)
         {
+            var state = raw;
+            if (_profile is not null)
+            {
+                var (lx, ly) = Deadzone(raw.LeftX, raw.LeftY, _profile.LeftDeadzone);
+                var (rx, ry) = Deadzone(raw.RightX, raw.RightY, _profile.RightDeadzone);
+                state = raw with { LeftX = lx, LeftY = ly, RightX = rx, RightY = ry };
+            }
             _physicalState = state;
             _padLX = state.LeftX; _padLY = state.LeftY;
             _padRX = state.RightX; _padRY = state.RightY;
@@ -591,6 +598,20 @@ public sealed class RemapEngine
             y *= Diagonal;
         }
         return (x, y);
+    }
+
+    /// <summary>Round deadzone; the travel left outside it is stretched back to the full range.</summary>
+    public static (short X, short Y) Deadzone(short x, short y, double deadzone)
+    {
+        if (deadzone <= 0) return (x, y);
+        double fx = x / 32767.0, fy = y / 32767.0;
+        var length = Math.Sqrt(fx * fx + fy * fy);
+        if (length <= deadzone) return (0, 0);
+        var scale = (length - deadzone) / (1 - deadzone) / length;
+        return (Full(fx * scale, x), Full(fy * scale, y));
+
+        // ToAxis stops at -32767, sticks go to -32768
+        static short Full(double v, short raw) => v <= -1 ? short.MinValue : raw == 0 ? (short)0 : ToAxis(v);
     }
 
     public static short ToAxis(double value)

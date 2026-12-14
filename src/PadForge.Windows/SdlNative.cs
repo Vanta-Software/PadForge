@@ -126,6 +126,14 @@ internal static class SdlNative
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern int SDL_hid_close(IntPtr device);
 
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_SendGamepadEffect(IntPtr gamepad, byte[] data, int size);
+
+    /// <summary>SDL_PowerState: 1 on battery, 3 charging, 4 charged; percent is -1 when unknown.</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int SDL_GetGamepadPowerInfo(IntPtr gamepad, out int percent);
+
     // ---- raw joysticks (devices SDL has no mapping for)
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr SDL_OpenJoystick(uint id);

@@ -30,6 +30,16 @@ internal static unsafe class Native
     public static extern uint XInputGetState(uint dwUserIndex, out XINPUT_STATE pState);
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct XINPUT_BATTERY_INFORMATION
+    {
+        public byte BatteryType;
+        public byte BatteryLevel;
+    }
+
+    [DllImport("xinput1_4.dll")]
+    public static extern uint XInputGetBatteryInformation(uint dwUserIndex, byte devType, out XINPUT_BATTERY_INFORMATION battery);
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct XINPUT_VIBRATION
     {
         public ushort wLeftMotorSpeed;

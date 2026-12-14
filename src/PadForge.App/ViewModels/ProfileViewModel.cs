@@ -300,6 +300,53 @@ public sealed class ProfileViewModel : ObservableObject
     public ObservableCollection<MappingViewModel> Mappings { get; }
 
     /// <summary>Light bar colour ("#RRGGBB"), null to leave the pad alone.</summary>
+    public static IReadOnlyList<Choice> TriggerModes { get; } = new[]
+    {
+        new Choice(TriggerMode.Auto, "Automatique : suivent le jeu"),
+        new Choice(TriggerMode.Off, "Désactivées"),
+        new Choice(TriggerMode.Light, "Résistance légère"),
+        new Choice(TriggerMode.Heavy, "Résistance forte"),
+        new Choice(TriggerMode.Weapon, "Détente d'arme"),
+    };
+
+    public TriggerMode Triggers
+    {
+        get => _profile.Triggers;
+        set
+        {
+            if (_profile.Triggers == value) return;
+            _profile.Triggers = value;
+            OnPropertyChanged();
+            NotifyChanged();
+        }
+    }
+
+    public double LeftDeadzone
+    {
+        get => _profile.LeftDeadzone;
+        set
+        {
+            var v = Math.Round(Math.Clamp(value, 0, Profile.MaxDeadzone), 2);
+            if (_profile.LeftDeadzone == v) return;
+            _profile.LeftDeadzone = v;
+            OnPropertyChanged();
+            NotifyChanged();
+        }
+    }
+
+    public double RightDeadzone
+    {
+        get => _profile.RightDeadzone;
+        set
+        {
+            var v = Math.Round(Math.Clamp(value, 0, Profile.MaxDeadzone), 2);
+            if (_profile.RightDeadzone == v) return;
+            _profile.RightDeadzone = v;
+            OnPropertyChanged();
+            NotifyChanged();
+        }
+    }
+
     public string? LightColor
     {
         get => _profile.LightColor;

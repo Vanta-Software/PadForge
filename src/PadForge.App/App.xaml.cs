@@ -108,6 +108,7 @@ public partial class App : Application
         window.HiddenToTray += OnHiddenToTray;
         _viewModel.PropertyChanged += (_, _) => UpdateTray();
         _viewModel.GameMode.PropertyChanged += (_, _) => UpdateTray();
+        _host.BatteryLow += pad => Dispatcher.BeginInvoke(() => WarnLowBattery(pad));
         UpdateTray();
 
         _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, showRequestName);
@@ -163,17 +164,26 @@ public partial class App : Application
     }
 
     private string _trayText = "";
+    private bool _batteryWarned; // the icon then stays, or the notification would vanish with it
     private bool _trayHintShown;
 
     private void UpdateTray()
     {
         if (_tray is null || _viewModel is null) return;
-        if (_tray.Visible != _viewModel.GameMode.KeepRunning) _tray.Visible = _viewModel.GameMode.KeepRunning;
+        var visible = _viewModel.GameMode.KeepRunning || _batteryWarned;
+        if (_tray.Visible != visible) _tray.Visible = visible;
         var text = "PadForge · " + (_viewModel.IsSuspended ? "suspendu"
             : _viewModel.GameMode.ActiveGame?.Name ?? _viewModel.Selected?.Name ?? "aucun profil");
         if (text == _trayText) return; // raised often: only touch the icon on a real change
         _trayText = text;
         _tray.Update(text, _viewModel.IsSuspended ? "Reprendre" : "Suspendre");
+    }
+
+    private void WarnLowBattery(PhysicalPad pad)
+    {
+        if (_tray is null) return;
+        _batteryWarned = _tray.Visible = true;
+        _tray.ShowMessage("Manette bientôt à plat", $"{pad.Name} : {pad.Battery?.Text}.");
     }
 
     private void OnHiddenToTray()

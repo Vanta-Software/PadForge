@@ -75,7 +75,13 @@ public sealed class SdlPadReader : IDisposable
                 continue;
             }
             var state = d.IsGamepad ? ReadGamepad(d.Handle) : ReadJoystick(d);
-            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state, d.InstancePath, d.ColorCode));
+            if (d.IsGamepad && now >= d.NextBattery)
+            {
+                d.NextBattery = now + TimeSpan.FromSeconds(5);
+                var power = SdlNative.SDL_GetGamepadPowerInfo(d.Handle, out var percent);
+                d.Battery = power is 1 or 3 && percent >= 0 ? new Battery(percent, Charging: power == 3) : null;
+            }
+            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state, d.InstancePath, d.ColorCode, d.Battery));
         }
         if (gone is not null)
         {
@@ -170,7 +176,7 @@ public sealed class SdlPadReader : IDisposable
         _devices[id] = device;
 
         // DualSense and DualSense Edge
-        if (vendor == 0x054C && product is 0x0CE6 or 0x0DF2)
+        if (device.IsDualSense = vendor == 0x054C && product is 0x0CE6 or 0x0DF2)
             Task.Run(() => device.ColorCode = DualSenseReader.ReadColorCode(path));
     }
 
@@ -181,6 +187,27 @@ public sealed class SdlPadReader : IDisposable
         {
             if (!d.Excluded && d.IsGamepad && d.Key == key) SdlNative.SDL_SetGamepadLED(d.Handle, red, green, blue);
         }
+    }
+
+    /// <summary>Sets the adaptive triggers of the DualSense with this key; other pads are left alone.</summary>
+    public void SetTriggers(string key, byte[] left, byte[] right)
+    {
+        foreach (var d in _devices.Values)
+        {
+            if (d.Excluded || !d.IsGamepad || !d.IsDualSense || d.Key != key) continue;
+            var effect = EffectState(left, right);
+            SdlNative.SDL_SendGamepadEffect(d.Handle, effect, effect.Length);
+        }
+    }
+
+    /// <summary>SDL's DS5EffectsState_t with only the two trigger blocks declared valid.</summary>
+    public static byte[] EffectState(byte[] left, byte[] right)
+    {
+        var effect = new byte[47];
+        effect[0] = 0x04 | 0x08;
+        right.CopyTo(effect, 10);
+        left.CopyTo(effect, 21);
+        return effect;
     }
 
     private void Close(uint id)
@@ -291,6 +318,9 @@ public sealed class SdlPadReader : IDisposable
         public PadFamily Family { get; }
         public string? InstancePath { get; init; }
         public volatile string? ColorCode; // filled in the background
+        public bool IsDualSense { get; set; }
+        public Battery? Battery { get; set; }
+        public TimeSpan NextBattery { get; set; }
         public bool Excluded { get; private init; }
         public int Axes { get; set; }
         public int Buttons { get; set; }

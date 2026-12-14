@@ -62,6 +62,11 @@ public sealed class RemapHost : IDisposable
     private (byte Large, byte Small) _rumble;
     private TimeSpan _rumbleSent;
     private volatile string? _lightColor;
+    private volatile int _triggerMode; // TriggerMode
+    private (byte[]? Left, byte[]? Right) _triggers; // last sent
+    private readonly HashSet<string> _triggered = new();
+    private TimeSpan _nextTriggers;
+    private readonly HashSet<string> _lowBattery = new();
     private string? _lightSent;
     private TimeSpan _nextLight;
 
@@ -101,6 +106,9 @@ public sealed class RemapHost : IDisposable
     /// <summary>Raised on the loop thread when physical controllers are plugged or unplugged.</summary>
     public event Action? PhysicalPadsChanged;
 
+    /// <summary>Raised on the loop thread, once per discharge, with the pad whose battery is low.</summary>
+    public event Action<PhysicalPad>? BatteryLow;
+
     public void Start()
     {
         if (_running) return;
@@ -119,6 +127,7 @@ public sealed class RemapHost : IDisposable
         Engine.SetProfile(profile);
         _physicalKey = profile?.PhysicalPad;
         _lightColor = profile?.LightColor;
+        _triggerMode = (int)(profile?.Triggers ?? TriggerMode.Off);
         var type = (int)(profile?.VirtualPad ?? VirtualPadType.Xbox360);
         if (type != _virtualType)
         {
@@ -162,6 +171,7 @@ public sealed class RemapHost : IDisposable
         finally
         {
             StopRumble(); // XInput motors would keep running after we exit
+            StopTriggers();
             _sdl.Dispose();
             Native.timeEndPeriod(1);
         }
@@ -192,6 +202,8 @@ public sealed class RemapHost : IDisposable
 
         ForwardRumble(now, physical);
         ApplyLight(now, physical);
+        ApplyTriggers(now, physical);
+        WatchBatteries(physical);
 
         lock (_statusGate)
         {
@@ -223,6 +235,58 @@ public sealed class RemapHost : IDisposable
             if (pad.Family == PadFamily.PlayStation && (physical.SelectedKey is null || pad.Key == physical.SelectedKey))
                 _sdl.SetLight(pad.Key, r, g, b);
         }
+    }
+
+    private void WatchBatteries(PhysicalPadsSnapshot physical)
+    {
+        for (var i = 0; i < physical.Pads.Count; i++)
+        {
+            var pad = physical.Pads[i];
+            if (pad.Battery is not { } battery) continue;
+            if (battery.IsLow)
+            {
+                if (_lowBattery.Add(pad.Key)) BatteryLow?.Invoke(pad);
+            }
+            else if (battery.Charging || battery.Percent >= 2 * Battery.LowAt)
+            {
+                _lowBattery.Remove(pad.Key);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adaptive triggers of the DualSense pads read by the profile, sent on change and every two seconds (pads plugged
+    /// in since). With nothing to apply they are released once, then left to whoever else drives them.
+    /// </summary>
+    private void ApplyTriggers(TimeSpan now, PhysicalPadsSnapshot physical)
+    {
+        var pad = _pad is { IsConnected: true } p ? p : null;
+        var wanted = Engine.IsRunning
+            ? TriggerEffects.For((TriggerMode)_triggerMode, pad?.Triggers ?? default, pad?.Rumble ?? default)
+            : default;
+        if (wanted == default)
+        {
+            StopTriggers();
+            return;
+        }
+        if (Same(wanted.Left, _triggers.Left) && Same(wanted.Right, _triggers.Right) && now < _nextTriggers) return;
+        _triggers = wanted;
+        _nextTriggers = now + TimeSpan.FromSeconds(2);
+        foreach (var real in physical.Pads)
+        {
+            if (real.Family != PadFamily.PlayStation || (physical.SelectedKey is not null && real.Key != physical.SelectedKey)) continue;
+            _triggered.Add(real.Key);
+            _sdl.SetTriggers(real.Key, wanted.Left ?? TriggerEffects.Off, wanted.Right ?? TriggerEffects.Off);
+        }
+
+        static bool Same(byte[]? a, byte[]? b) => a == b || (a is not null && b is not null && a.AsSpan().SequenceEqual(b));
+    }
+
+    private void StopTriggers()
+    {
+        foreach (var key in _triggered) _sdl.SetTriggers(key, TriggerEffects.Off, TriggerEffects.Off);
+        _triggered.Clear();
+        _triggers = default;
     }
 
     /// <summary>Sends the game's vibration to the physical pads read by the profile.</summary>

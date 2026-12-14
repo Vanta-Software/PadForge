@@ -18,6 +18,10 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
 - **macros clavier** : un onglet à part, où une touche ou un clic joue une suite de touches, sans manette ;
 - **turbo** : une entrée maintenue répète sa sortie, de 5 à 20 fois par seconde ;
 - **couleur** : barre lumineuse DualSense / DualShock 4 par profil ;
+- **zones mortes** : une par stick et par profil, contre un stick qui bouge tout seul ;
+- **batterie** : niveau de la manette sans fil, et notification quand elle est faible ;
+- **gâchettes adaptatives** (DualSense) : avec la manette virtuelle DualSense, les effets demandés par le jeu sont
+  transmis à la vraie manette ; sinon les gâchettes suivent les vibrations. Résistance fixe ou détente d'arme au choix, par profil ;
 - **aperçus** : la manette réelle (teinte selon l'édition de la DualSense) et la virtuelle, dans les onglets à manettes ;
 - interface « verre fumé » noir et blanc avec un fond de rubans lumineux animé (rendu GPU, réglable ou désactivable).
 - **mode « Jeux »** : un profil s'active tout seul quand un jeu se lance (ex. GTA V avec une manette PS5) ;

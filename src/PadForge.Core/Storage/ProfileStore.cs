@@ -64,6 +64,8 @@ public static class PadForgeJson
             })
             .ToList();
         if (LightColors.Parse(profile.LightColor) is null) profile.LightColor = null;
+        profile.LeftDeadzone = Math.Clamp(profile.LeftDeadzone, 0, Profile.MaxDeadzone);
+        profile.RightDeadzone = Math.Clamp(profile.RightDeadzone, 0, Profile.MaxDeadzone);
         profile.Shift = profile.Shift is { IsValid: true } shift ? shift.Normalize() : null;
         profile.MouseStick ??= new MouseStickSettings();
         profile.Blocking ??= new BlockingSettings();

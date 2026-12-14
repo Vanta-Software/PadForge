@@ -88,6 +88,7 @@ public sealed class GamepadView : FrameworkElement
     protected override Size MeasureOverride(Size availableSize)
     {
         var w = double.IsInfinity(availableSize.Width) ? 520 : Math.Min(availableSize.Width, 560);
+        w = Math.Min(w, availableSize.Height / 0.62); // shrink rather than be cut off when short of height
         return new Size(w, w * 0.62);
     }
 
@@ -319,7 +320,11 @@ public sealed class StickBox : FrameworkElement
     private static readonly Pen Frame = FrozenPen(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF), 1.5);
     private static readonly Pen Cross = FrozenPen(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF), 1);
 
-    protected override Size MeasureOverride(Size availableSize) => new(150, 150);
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var side = Math.Min(150, Math.Min(availableSize.Width, availableSize.Height));
+        return new Size(side, side);
+    }
 
     protected override void OnRender(DrawingContext dc)
     {

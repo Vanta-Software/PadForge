@@ -16,6 +16,7 @@ public sealed class HidMaestroPad : IVirtualPad
     private HMController? _pad;
     private HMProfile? _profile;
     private volatile int _rumble; // large << 8 | small
+    private volatile byte[]? _leftTrigger, _rightTrigger; // written by the feedback thread
 
     public HidMaestroPad(VirtualPadType type) => _type = type;
 
@@ -39,6 +40,8 @@ public sealed class HidMaestroPad : IVirtualPad
 
     public (byte Large, byte Small) Rumble => ((byte)(_rumble >> 8), (byte)_rumble);
 
+    public (byte[]? Left, byte[]? Right) Triggers => (_leftTrigger, _rightTrigger);
+
     public void Connect()
     {
         if (_pad is not null) return;
@@ -56,8 +59,15 @@ public sealed class HidMaestroPad : IVirtualPad
         var pad = _context.CreateController(_profile);
         _context.FinalizeNames();
         _rumble = 0;
+        _leftTrigger = _rightTrigger = null;
         pad.OutputDecoded += (_, e) =>
         {
+            // DualSense only: the flags say which trigger this report sets
+            if (e.Fields.TryGetValue("validFlag0", out var f) && Convert.ToByte(f) is var flags)
+            {
+                if ((flags & 0x04) != 0 && e.Fields.TryGetValue("rightTriggerEffect", out var rt)) _rightTrigger = Effect(rt);
+                if ((flags & 0x08) != 0 && e.Fields.TryGetValue("leftTriggerEffect", out var lt)) _leftTrigger = Effect(lt);
+            }
             if (e.Fields.TryGetValue("leftMotor", out var l) && e.Fields.TryGetValue("rightMotor", out var r))
                 _rumble = Convert.ToByte(l) << 8 | Convert.ToByte(r);
         };
@@ -79,6 +89,9 @@ public sealed class HidMaestroPad : IVirtualPad
             else Thread.Sleep(50);
         }
     }
+
+    private static byte[]? Effect(object field) =>
+        field is byte[] { Length: TriggerEffects.Length } block ? (byte[])block.Clone() : null;
 
     private static int Percent(byte v) => Math.Min((int)v, 100) * 255 / 100;
 
@@ -182,6 +195,7 @@ public sealed class HidMaestroPad : IVirtualPad
         _pad = null;
         UserIndex = null;
         _rumble = 0;
+        _leftTrigger = _rightTrigger = null;
         pad?.Dispose();
     }
 

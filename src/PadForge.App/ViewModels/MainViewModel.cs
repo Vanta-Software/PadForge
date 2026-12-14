@@ -283,6 +283,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             : pad.Family == PadFamily.PlayStation ? $"{pad.Name} · édition non reconnue : dessin neutre."
             : IsColorMode ? $"{pad.Name} · la couleur ne se règle que sur les manettes PlayStation."
             : pad.Name;
+        if (pad?.Battery is { } battery) RealText += " · " + battery.Text;
 
         var type = Selected?.VirtualPad ?? VirtualPadType.Xbox360;
         VirtualConnected = _host.PadStatus == VirtualPadStatus.Connected;

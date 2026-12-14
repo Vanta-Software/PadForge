@@ -28,6 +28,9 @@ public interface IVirtualPad : IDisposable
     /// <summary>Latest vibration asked by the game: large (low frequency) and small (high frequency) motors.</summary>
     (byte Large, byte Small) Rumble { get; }
 
+    /// <summary>Adaptive trigger effects the game asked of a virtual DualSense (null: none so far).</summary>
+    (byte[]? Left, byte[]? Right) Triggers => default;
+
     void Connect();
     void Disconnect();
     void Submit(in GamepadState state);
