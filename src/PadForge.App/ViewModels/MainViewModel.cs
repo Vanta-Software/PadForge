@@ -14,7 +14,7 @@ using PadForge.Windows;
 namespace PadForge.App.ViewModels;
 
 /// <summary>Tabs of the mappings table.</summary>
-public enum EditMode { Keyboard, Pad, PadToPad, Macros, Colors }
+public enum EditMode { Keyboard, Pad, PadToPad, Macros, Colors, Wheel }
 
 /// <summary>A light bar colour offered in the "Couleur" tab.</summary>
 public sealed record Swatch(string? Value, string Name, string Fill);
@@ -70,6 +70,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         _host.Engine.SuspendedChanged += s => _dispatcher.BeginInvoke(() => IsSuspended = s);
         _host.Engine.SetSuspended(_settings.StartSuspended);
         _host.Engine.PadProfileSwitch = _settings.PadProfileSwitch;
+        _host.Wheel = _settings.Wheel;
         _host.Engine.ProfileStepRequested += step => _dispatcher.BeginInvoke(() => StepProfile(step));
         _isSuspended = _settings.StartSuspended;
 
@@ -92,6 +93,7 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
         BackupProfilesCommand = new RelayCommand(BackupProfiles, () => Profiles.Count > 0);
         ChooseBackgroundCommand = new RelayCommand(ChooseBackground);
         SelectWallpaperCommand = new RelayCommand(p => SetBackground(p as string));
+        CalibrateWheelCommand = new RelayCommand(StepWheelCalibration);
         ToggleSuspendCommand = new RelayCommand(() => _host.Engine.ToggleSuspended(), () => Selected is not null);
         AddBindingCommand = new RelayCommand(AddBinding, () => Selected is not null);
         AddStickGroupCommand = new RelayCommand(AddStickGroup, () => Selected is not null);
@@ -239,6 +241,8 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             OnPropertyChanged(nameof(IsPadToPadMode));
             OnPropertyChanged(nameof(IsMacroMode));
             OnPropertyChanged(nameof(IsColorMode));
+            OnPropertyChanged(nameof(IsWheelMode));
+            OnPropertyChanged(nameof(IsFullPage));
             OnPropertyChanged(nameof(ReadsPhysicalPad));
             OnPropertyChanged(nameof(EmulatesPad));
             OnPropertyChanged(nameof(PanelTitle));
@@ -257,6 +261,17 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
     public bool IsMacroMode { get => _mode == EditMode.Macros; set { if (value) Mode = EditMode.Macros; } }
 
     public bool IsColorMode { get => _mode == EditMode.Colors; set { if (value) Mode = EditMode.Colors; } }
+    public bool IsWheelMode { get => _mode == EditMode.Wheel; set { if (value) Mode = EditMode.Wheel; } }
+    /// <summary>Tabs without the mappings table and the pad panel.</summary>
+    public bool IsFullPage => _mode is EditMode.Colors or EditMode.Wheel;
+
+    // live wheel, as the game receives it
+    public double WheelSteer { get => _wheelSteer; private set => SetField(ref _wheelSteer, value); }
+    private double _wheelSteer;
+    public double WheelGas { get => _wheelGas; private set => SetField(ref _wheelGas, value); }
+    private double _wheelGas;
+    public double WheelBrake { get => _wheelBrake; private set => SetField(ref _wheelBrake, value); }
+    private double _wheelBrake;
 
     // ---- "Couleur" tab: light bar and drawings of the real and the virtual controller
     public IReadOnlyList<Swatch> Swatches { get; } = new[]
@@ -307,6 +322,15 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             : IsColorMode ? $"{pad.Name} · la couleur ne se règle que sur les manettes PlayStation."
             : pad.Name;
         if (pad?.Battery is { } battery) RealText += " · " + battery.Text;
+
+        var wheel = physical.Pads.FirstOrDefault(p => p.WheelAxes is not null);
+        WheelConnected = wheel is not null;
+        _wheelAxes = wheel?.WheelAxes;
+        WheelText = wheel is null ? "Aucun volant détecté. Branchez-le, avec le logiciel de son fabricant (G HUB pour Logitech)."
+            : $"{wheel.Name} détecté.";
+        WheelSteer = (wheel?.State.LeftX ?? 0) * 100 / 32767;
+        WheelGas = (wheel?.State.RightTrigger ?? 0) * 100 / 255;
+        WheelBrake = (wheel?.State.LeftTrigger ?? 0) * 100 / 255;
 
         GyroText = pad is null ? "Branchez une manette avec un gyroscope."
             : pad.HasGyro ? $"Gyroscope détecté sur {pad.Name}."
@@ -458,6 +482,95 @@ public sealed class MainViewModel : ObservableObject, IGameModeHost, IDisposable
             SaveSettings();
             OnPropertyChanged();
         }
+    }
+
+    // ---- steering wheel
+    public bool WheelConnected { get => _wheelConnected; private set => SetField(ref _wheelConnected, value); }
+    private bool _wheelConnected;
+    public string WheelText { get => _wheelText; private set => SetField(ref _wheelText, value); }
+    private string _wheelText = "";
+    private short[]? _wheelAxes;
+
+    private void SetWheel(WheelSettings wheel)
+    {
+        _settings.Wheel = wheel.Normalize();
+        _host.Wheel = _settings.Wheel;
+        QueueSettingsSave();
+    }
+
+    public int WheelDegrees
+    {
+        get => _settings.Wheel.Degrees;
+        set { SetWheel(_settings.Wheel with { Degrees = value }); OnPropertyChanged(); }
+    }
+
+    public double WheelAntiDeadzone
+    {
+        get => _settings.Wheel.AntiDeadzone;
+        set { SetWheel(_settings.Wheel with { AntiDeadzone = Math.Round(value, 2) }); OnPropertyChanged(); }
+    }
+
+    public ICommand CalibrateWheelCommand { get; }
+
+    private static readonly string[] WheelSteps =
+    {
+        "",
+        "1/4 : appuyez une fois sur chaque pédale, lâchez tout, volant droit. Puis « Suivant ».",
+        "2/4 : tournez le volant à fond à DROITE, gardez-le, puis « Suivant ».",
+        "3/4 : remettez-le droit, enfoncez l'ACCÉLÉRATEUR à fond, puis « Suivant ».",
+        "4/4 : enfoncez le FREIN à fond, puis « Terminer ».",
+    };
+
+    private int _wheelStep;
+    private short[] _wheelRest = Array.Empty<short>();
+    private WheelSettings _wheelDraft = new();
+
+    public string WheelStepText { get => _wheelStepText; private set => SetField(ref _wheelStepText, value); }
+    private string _wheelStepText = "";
+    public string WheelButtonText => _wheelStep switch { 0 => "Calibrer le volant", 4 => "Terminer", _ => "Suivant" };
+
+    /// <summary>Records one step; a step where nothing moved is asked again.</summary>
+    private void StepWheelCalibration()
+    {
+        if (_wheelAxes is not { } axes)
+        {
+            EndWheelCalibration("Aucun volant détecté.");
+            return;
+        }
+        if (_wheelStep == 0) _wheelDraft = _settings.Wheel;
+        else if (_wheelStep == 1) _wheelRest = axes;
+        else
+        {
+            var moved = WheelSettings.MovedAxis(_wheelRest, axes);
+            if (moved < 0)
+            {
+                WheelStepText = "Rien n'a bougé assez loin. " + WheelSteps[_wheelStep];
+                return;
+            }
+            var pedal = new PedalAxis(moved, _wheelRest[moved], axes[moved]);
+            _wheelDraft = _wheelStep switch
+            {
+                2 => _wheelDraft with { SteerAxis = moved, SteerInverted = axes[moved] < _wheelRest[moved] },
+                3 => _wheelDraft with { Gas = pedal },
+                _ => _wheelDraft with { Brake = pedal },
+            };
+        }
+        if (_wheelStep == 4)
+        {
+            SetWheel(_wheelDraft);
+            EndWheelCalibration("Volant calibré.");
+            return;
+        }
+        _wheelStep++;
+        WheelStepText = WheelSteps[_wheelStep];
+        OnPropertyChanged(nameof(WheelButtonText));
+    }
+
+    private void EndWheelCalibration(string message)
+    {
+        _wheelStep = 0;
+        WheelStepText = message;
+        OnPropertyChanged(nameof(WheelButtonText));
     }
 
     public string GyroText { get => _gyroText; private set => SetField(ref _gyroText, value); }

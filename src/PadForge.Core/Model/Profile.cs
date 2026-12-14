@@ -230,6 +230,9 @@ public sealed class AppSettings
 
     public AnimationSettings Animation { get; set; } = new();
 
+    /// <summary>Steering wheel read as a controller.</summary>
+    public WheelSettings Wheel { get; set; } = new();
+
     public UpdateSettings Updates { get; set; } = new();
 
     public GameModeSettings GameMode { get; set; } = new();

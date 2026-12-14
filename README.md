@@ -12,6 +12,7 @@ Remappage libre et gratuit des périphériques de jeu sous Windows 11 x64 :
   **Nintendo Switch Pro**, avec la souris sur un stick ;
 - **manette → manette** : la manette physique pilote la manette virtuelle (ex. DualSense vue comme une Xbox 360),
   sticks et gâchettes en analogique, avec remappage bouton par bouton ;
+- **volant** (Logitech G920, G29…) vu comme une manette : braquage → stick gauche, pédales → gâchettes, angle de braquage réglable et calibrage ;
 - **vibrations** : celles demandées par le jeu à la manette virtuelle sont renvoyées vers la vraie manette ;
 - **Shift** : un bouton maintenu donne accès à une deuxième couche de liaisons (une entrée absente garde sa liaison normale) ;
 - **macros** : une entrée joue une suite de touches, clics ou boutons, avec durée, pause et appuis combinés ;

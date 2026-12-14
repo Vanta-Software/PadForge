@@ -66,6 +66,11 @@ internal static class SdlNative
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool SDL_IsGamepad(uint id);
 
+    public const int JoystickTypeWheel = 2;
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int SDL_GetJoystickTypeForID(uint id);
+
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr SDL_GetJoystickNameForID(uint id);
 

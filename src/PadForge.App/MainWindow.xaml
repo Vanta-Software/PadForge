@@ -527,6 +527,7 @@
                         <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsPadMode}" Content="Manette → Clavier" />
                         <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsPadToPadMode}" Content="Manette → Manette" />
                         <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsMacroMode}" Content="Macros clavier" />
+                        <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsWheelMode}" Content="Volant → Manette" />
                         <RadioButton Style="{StaticResource SegmentButton}" GroupName="mode" IsChecked="{Binding IsColorMode}" Content="Options manette" />
                     </WrapPanel>
                 </Border>
@@ -539,7 +540,7 @@
                                 <DataTrigger Binding="{Binding IsMacroMode}" Value="True">
                                     <Setter Property="Grid.ColumnSpan" Value="3" />
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding IsColorMode}" Value="True">
+                                <DataTrigger Binding="{Binding IsFullPage}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
                             </Style.Triggers>
@@ -746,6 +747,70 @@
                     </Border>
                 </DockPanel>
 
+                <!-- ============ wheel tab -->
+                <Border Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="3" Style="{StaticResource Glass}" Padding="26,20"
+                        Visibility="{Binding IsWheelMode, Converter={StaticResource BoolToVisibility}}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="Volant → Manette" FontSize="24" FontWeight="SemiBold" />
+                            <TextBlock Style="{StaticResource MutedText}" FontSize="14" Margin="0,4,0,10" TextWrapping="Wrap"
+                                       Text="Votre volant (Logitech G920, G29…) est vu par le jeu comme une manette : braquage → stick gauche, accélérateur → gâchette droite, frein → gâchette gauche." />
+                            <CheckBox Content="Activé pour ce profil (le jeu reçoit une manette virtuelle)" IsChecked="{Binding Selected.PadToPadEnabled}" FontSize="16" />
+                            <CheckBox Content="Cacher le vrai volant au jeu (pilote HidHide, panneau « Jeux »)" IsChecked="{Binding Selected.HidePhysicalPad}" FontSize="16" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding WheelText}" Style="{StaticResource MutedText}" FontSize="14" Margin="0,8,0,14" TextWrapping="Wrap" />
+
+                            <Grid Margin="0,0,0,8" Width="620" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="70" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Braquage" Style="{StaticResource SettingLabel}" />
+                                <ProgressBar Grid.Column="1" Height="10" Minimum="-100" Maximum="100" Value="{Binding WheelSteer, Mode=OneWay}" Background="#22FFFFFF" Foreground="White" BorderThickness="0" />
+                                <TextBlock Grid.Column="2" Text="{Binding WheelSteer, StringFormat={}{0:0} %}" Style="{StaticResource SettingLabel}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid Margin="0,0,0,8" Width="620" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="70" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Accélérateur" Style="{StaticResource SettingLabel}" />
+                                <ProgressBar Grid.Column="1" Height="10" Minimum="0" Maximum="100" Value="{Binding WheelGas, Mode=OneWay}" Background="#22FFFFFF" Foreground="White" BorderThickness="0" />
+                                <TextBlock Grid.Column="2" Text="{Binding WheelGas, StringFormat={}{0:0} %}" Style="{StaticResource SettingLabel}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid Margin="0,0,0,8" Width="620" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="70" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Frein" Style="{StaticResource SettingLabel}" />
+                                <ProgressBar Grid.Column="1" Height="10" Minimum="0" Maximum="100" Value="{Binding WheelBrake, Mode=OneWay}" Background="#22FFFFFF" Foreground="White" BorderThickness="0" />
+                                <TextBlock Grid.Column="2" Text="{Binding WheelBrake, StringFormat={}{0:0} %}" Style="{StaticResource SettingLabel}" HorizontalAlignment="Right" />
+                            </Grid>
+
+                            <StackPanel Margin="0,12,0,0" IsEnabled="{Binding WheelConnected}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Angle pour braquer à fond" Style="{StaticResource SettingLabel}" Width="220" />
+                                    <Slider Width="330" Minimum="90" Maximum="900" SmallChange="10" LargeChange="90" VerticalAlignment="Center" Value="{Binding WheelDegrees}" />
+                                    <TextBlock Text="{Binding WheelDegrees, StringFormat={}{0}°}" Style="{StaticResource SettingLabel}" Margin="10,0,0,0" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Compensation de zone morte" Style="{StaticResource SettingLabel}" Width="220" />
+                                    <Slider Width="330" Minimum="0" Maximum="0.3" SmallChange="0.01" LargeChange="0.05" VerticalAlignment="Center" Value="{Binding WheelAntiDeadzone}" />
+                                    <TextBlock Text="{Binding WheelAntiDeadzone, StringFormat={}{0:P0}}" Style="{StaticResource SettingLabel}" Margin="10,0,0,0" />
+                                </StackPanel>
+                                <Button Style="{StaticResource GhostButton}" Content="{Binding WheelButtonText}" Command="{Binding CalibrateWheelCommand}" FontSize="14" HorizontalAlignment="Left" Margin="0,16,0,6" />
+                                <TextBlock Text="{Binding WheelStepText}" FontSize="15" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <TextBlock Style="{StaticResource MutedText}" FontSize="13" Margin="0,18,0,0" TextWrapping="Wrap"
+                                       Text="Les boutons et la croix du volant sont recopiés ; pour en changer un, passez par l'onglet « Manette → Manette ». Si le jeu réagit deux fois, cachez-lui le vrai volant." />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
                 <!-- ============ colour tab -->
                 <Border Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="3" Style="{StaticResource Glass}" Padding="26,20"
                         Visibility="{Binding IsColorMode, Converter={StaticResource BoolToVisibility}}">
@@ -828,7 +893,7 @@
                                 <DataTrigger Binding="{Binding IsMacroMode}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding IsColorMode}" Value="True">
+                                <DataTrigger Binding="{Binding IsFullPage}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
                             </Style.Triggers>

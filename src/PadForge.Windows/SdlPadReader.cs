@@ -29,6 +29,21 @@ public sealed class SdlPadReader : IDisposable
 
     private readonly float[] _rates = new float[3];
 
+    private volatile WheelSettings _wheel = new();
+
+    /// <summary>How steering wheels are read (immutable: set from any thread).</summary>
+    public WheelSettings Wheel { set => _wheel = value; }
+
+    // Logitech wheels SDL does not always report as such
+    private static readonly ushort[] LogitechWheels = { 0xC262, 0xC24F, 0xC266, 0xC267, 0xC26E, 0xC29B, 0xC299, 0xC29A };
+
+    /// <summary>Buttons of the Logitech G920 / G29 family: paddles right then left, Menu, View, RSB, LSB, Xbox.</summary>
+    private static readonly PadButtons[] LogitechButtons =
+    {
+        PadButtons.A, PadButtons.B, PadButtons.X, PadButtons.Y, PadButtons.RightShoulder, PadButtons.LeftShoulder,
+        PadButtons.Start, PadButtons.Back, PadButtons.RightThumb, PadButtons.LeftThumb, PadButtons.Guide,
+    };
+
     public bool Initialize()
     {
         if (_initialized) return true;
@@ -79,7 +94,8 @@ public sealed class SdlPadReader : IDisposable
                 (gone ??= new()).Add(id);
                 continue;
             }
-            var state = d.IsGamepad ? ReadGamepad(d.Handle) : ReadJoystick(d);
+            short[]? wheelAxes = null;
+            var state = d.IsGamepad ? ReadGamepad(d.Handle) : d.IsWheel ? ReadWheel(d, out wheelAxes) : ReadJoystick(d);
             if (d.IsGamepad && now >= d.NextBattery)
             {
                 d.NextBattery = now + TimeSpan.FromSeconds(5);
@@ -94,7 +110,7 @@ public sealed class SdlPadReader : IDisposable
             }
             if (d.GyroOn && SdlNative.SDL_GetGamepadSensorData(d.Handle, SdlNative.SensorGyro, _rates, _rates.Length))
                 gyro = (_rates[0], _rates[1]);
-            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state, d.InstancePath, d.ColorCode, d.Battery, d.HasGyro, gyro));
+            output.Add(new PhysicalPad(d.Key, d.Name, d.Family, "SDL", state, d.InstancePath, d.ColorCode, d.Battery, d.HasGyro, gyro, wheelAxes));
         }
         if (gone is not null)
         {
@@ -140,7 +156,9 @@ public sealed class SdlPadReader : IDisposable
         var path = SdlNative.Utf8(SdlNative.SDL_GetJoystickPathForID(id));
         var vendor = SdlNative.SDL_GetJoystickVendorForID(id);
         var product = SdlNative.SDL_GetJoystickProductForID(id);
-        var isGamepad = SdlNative.SDL_IsGamepad(id);
+        var isWheel = SdlNative.SDL_GetJoystickTypeForID(id) == SdlNative.JoystickTypeWheel
+            || (vendor == 0x046D && LogitechWheels.Contains(product));
+        var isGamepad = !isWheel && SdlNative.SDL_IsGamepad(id); // a wheel is read axis by axis
         var type = isGamepad ? SdlNative.SDL_GetGamepadTypeForID(id) : 0;
 
         var excluded =
@@ -176,8 +194,11 @@ public sealed class SdlPadReader : IDisposable
         var rank = 0;
         while (_devices.Values.Any(d => d.Key == prefix + rank)) rank++;
 
-        var device = new Device(handle, isGamepad, prefix + rank, isGamepad ? name : name + " (générique)", family)
+        var device = new Device(handle, isGamepad, prefix + rank, isGamepad || isWheel ? name : name + " (générique)",
+            isWheel && vendor == 0x046D ? PadFamily.Xbox : family)
         {
+            IsWheel = isWheel,
+            IsLogitech = vendor == 0x046D,
             InstancePath = DeviceTree.CanonicalInstanceId(path),
         };
         if (!isGamepad)
@@ -185,6 +206,7 @@ public sealed class SdlPadReader : IDisposable
             device.Axes = SdlNative.SDL_GetNumJoystickAxes(handle);
             device.Buttons = SdlNative.SDL_GetNumJoystickButtons(handle);
             device.Hats = SdlNative.SDL_GetNumJoystickHats(handle);
+            device.Seen = new bool[Math.Max(0, device.Axes)];
         }
         device.HasGyro = isGamepad && SdlNative.SDL_GamepadHasSensor(handle, SdlNative.SensorGyro);
         _devices[id] = device;
@@ -270,13 +292,14 @@ public sealed class SdlPadReader : IDisposable
         PadButtons.Back, PadButtons.Start, PadButtons.LeftThumb, PadButtons.RightThumb, PadButtons.Guide,
     };
 
-    private static GamepadState ReadJoystick(Device d)
+    private static GamepadState ReadJoystick(Device d, PadButtons[]? layout = null)
     {
+        layout ??= RawButtons;
         var j = d.Handle;
         var b = PadButtons.None;
-        for (var i = 0; i < Math.Min(d.Buttons, RawButtons.Length); i++)
+        for (var i = 0; i < Math.Min(d.Buttons, layout.Length); i++)
         {
-            if (SdlNative.SDL_GetJoystickButton(j, i)) b |= RawButtons[i];
+            if (SdlNative.SDL_GetJoystickButton(j, i)) b |= layout[i];
         }
         if (d.Hats > 0)
         {
@@ -289,6 +312,23 @@ public sealed class SdlPadReader : IDisposable
         short Axis(int i) => i < d.Axes ? SdlNative.SDL_GetJoystickAxis(j, i) : (short)0;
         byte FullRange(int i) => i < d.Axes ? (byte)((SdlNative.SDL_GetJoystickAxis(j, i) + 32768) * 255 / 65535) : (byte)0;
         return new GamepadState(b, FullRange(4), FullRange(5), Axis(0), InvertY(Axis(1)), Axis(2), InvertY(Axis(3)));
+    }
+
+    private GamepadState ReadWheel(Device d, out short[] axes)
+    {
+        var j = d.Handle;
+        var wheel = _wheel;
+        axes = new short[d.Seen.Length];
+        for (var i = 0; i < axes.Length; i++)
+        {
+            axes[i] = SdlNative.SDL_GetJoystickAxis(j, i);
+            d.Seen[i] |= axes[i] != 0;
+        }
+        var buttons = ReadJoystick(d, d.IsLogitech ? LogitechButtons : RawButtons).Buttons;
+        // Until it first moves, an axis may read 0, which is half pressed for a pedal: count it released.
+        var values = axes;
+        byte Pedal(PedalAxis p) => p.Axis >= 0 && p.Axis < d.Seen.Length && d.Seen[p.Axis] ? WheelSettings.Pedal(values, p) : (byte)0;
+        return new GamepadState(buttons, Pedal(wheel.Brake), Pedal(wheel.Gas), wheel.Steer(axes), 0, 0, 0);
     }
 
     /// <summary>SDL triggers go 0..32767; XInput 0..255.</summary>
@@ -333,6 +373,9 @@ public sealed class SdlPadReader : IDisposable
         public string? InstancePath { get; init; }
         public volatile string? ColorCode; // filled in the background
         public bool IsDualSense { get; set; }
+        public bool IsWheel { get; init; }
+        public bool IsLogitech { get; init; }
+        public bool[] Seen { get; set; } = Array.Empty<bool>();
         public bool HasGyro { get; set; }
         public bool GyroOn { get; set; }
         public Battery? Battery { get; set; }

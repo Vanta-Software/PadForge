@@ -106,6 +106,9 @@ public sealed class RemapHost : IDisposable
     /// <summary>Kind of the virtual pad requested by the active profile.</summary>
     public VirtualPadType VirtualPadType => (VirtualPadType)_virtualType;
 
+    /// <summary>How a steering wheel is turned into a controller.</summary>
+    public WheelSettings Wheel { set => _sdl.Wheel = value; }
+
     /// <summary>Why controllers other than XInput cannot be read, or null when SDL works.</summary>
     public string? SdlError => _sdl.Error;
 
